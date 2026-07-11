@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TutorX - Adaptive Concept Sandbox</title>
+    <meta name="description" content="TutorX: AI-powered adaptive educational concept sandbox with real-time persona-driven explanations and dynamic quizzes.">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#f0fdfa',
+                            100: '#ccfbf1',
+                            400: '#2dd4bf',
+                            500: '#14b8a6',
+                            600: '#0d9488',
+                            900: '#134e4a',
+                        },
+                        darkbg: '#0f172a',
+                        cardbg: '#1e293b',
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-darkbg text-slate-200 min-h-screen font-sans selection:bg-brand-500 selection:text-white">
+    <!-- Ambient Background Gradients -->
+    <div class="fixed inset-0 z-[-1] overflow-hidden pointer-events-none">
+        <div class="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] rounded-full bg-brand-600/20 blur-[120px]"></div>
+        <div class="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] rounded-full bg-blue-600/20 blur-[120px]"></div>
+    </div>
+
+    <main class="max-w-4xl mx-auto px-4 py-12 flex flex-col gap-8">
+        
+        <!-- Header -->
+        <header class="text-center space-y-4">
+            <h1 class="text-5xl font-bold tracking-tight text-white inline-flex items-center gap-3">
+                <span class="bg-clip-text text-transparent bg-gradient-to-r from-brand-400 to-blue-500">TutorX</span>
+            </h1>
+            <p class="text-slate-400 text-lg max-w-xl mx-auto">Master any concept instantly. Enter a topic, choose your learning vibe, and test your knowledge.</p>
+        </header>
+
+        <!-- Input Section -->
+        <section class="glass-panel p-6 sm:p-8 rounded-2xl shadow-xl border border-slate-700/50">
+            <div class="space-y-6">
+                <!-- Topic Input -->
+                <div class="space-y-2">
+                    <label for="topic-input" class="block text-sm font-medium text-slate-300">What do you want to learn?</label>
+                    <input type="text" id="topic-input" placeholder="e.g., Asynchronous I/O Processing, Quantum Mechanics, The French Revolution" class="w-full bg-slate-800/50 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-all">
+                </div>
+
+                <!-- Vibe Selector -->
+                <div class="space-y-3">
+                    <label class="block text-sm font-medium text-slate-300">Choose your Vibe</label>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3" id="vibe-selector">
+                        <button class="vibe-btn active group relative p-4 rounded-xl border border-slate-700 bg-slate-800/30 hover:bg-slate-700/50 hover:border-brand-500/50 transition-all text-left overflow-hidden" data-vibe="Strict Academic">
+                            <div class="absolute inset-0 bg-gradient-to-br from-brand-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                            <h3 class="font-semibold text-white mb-1">Strict Academic</h3>
+                            <p class="text-xs text-slate-400">Rigorous, technical, and formal.</p>
+                        </button>
+                        <button class="vibe-btn group relative p-4 rounded-xl border border-slate-700 bg-slate-800/30 hover:bg-slate-700/50 hover:border-blue-500/50 transition-all text-left overflow-hidden" data-vibe="Explain Like I'm 5">
+                            <div class="absolute inset-0 bg-gradient-to-br from-blue-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                            <h3 class="font-semibold text-white mb-1">Explain Like I'm 5</h3>
+                            <p class="text-xs text-slate-400">Simple analogies, zero jargon.</p>
+                        </button>
+                        <button class="vibe-btn group relative p-4 rounded-xl border border-slate-700 bg-slate-800/30 hover:bg-slate-700/50 hover:border-purple-500/50 transition-all text-left overflow-hidden" data-vibe="Gen Z Slang">
+                            <div class="absolute inset-0 bg-gradient-to-br from-purple-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                            <h3 class="font-semibold text-white mb-1">Gen Z Slang</h3>
+                            <p class="text-xs text-slate-400">No cap, just vibes and facts.</p>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Action Button -->
+                <div class="pt-2">
+                    <button id="generate-btn" class="w-full py-4 rounded-xl bg-gradient-to-r from-brand-600 to-blue-600 hover:from-brand-500 hover:to-blue-500 text-white font-semibold text-lg shadow-lg shadow-brand-500/25 transition-all transform hover:-translate-y-0.5 active:translate-y-0 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+                        <span>Generate Explanation</span>
+                        <svg id="loading-spinner" class="animate-spin -ml-1 mr-3 h-5 w-5 text-white hidden" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- Explanation Container -->
+        <section id="explanation-container" class="hidden glass-panel p-6 sm:p-8 rounded-2xl shadow-xl border border-slate-700/50 min-h-[200px] flex-col relative">
+            <h2 class="text-xl font-semibold text-white mb-4 flex items-center gap-2">
+                <div class="w-2 h-2 rounded-full bg-brand-500 animate-pulse"></div>
+                Your Custom Explanation
+            </h2>
+            <div id="explanation-content" class="prose prose-invert prose-brand max-w-none text-slate-300 leading-relaxed whitespace-pre-wrap"></div>
+            <div id="typing-indicator" class="mt-2 hidden">
+                <span class="inline-block w-1.5 h-4 bg-brand-500 animate-blink"></span>
+            </div>
+        </section>
+
+        <!-- Quiz Container -->
+        <section id="quiz-container" class="hidden glass-panel p-6 sm:p-8 rounded-2xl shadow-xl border border-slate-700/50 relative overflow-hidden">
+            <div id="quiz-loading" class="absolute inset-0 bg-cardbg/80 backdrop-blur-sm z-10 flex flex-col items-center justify-center hidden">
+                <svg class="animate-spin h-8 w-8 text-brand-500 mb-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                <p class="text-brand-400 font-medium animate-pulse">Generating your personalized quiz...</p>
+            </div>
+            
+            <h2 class="text-xl font-semibold text-white mb-6">Knowledge Check</h2>
+            <div id="quiz-questions" class="space-y-8">
+                <!-- Questions injected here by JS -->
+            </div>
+            
+            <div id="quiz-results" class="mt-8 pt-6 border-t border-slate-700 hidden text-center">
+                <h3 class="text-2xl font-bold text-white mb-2" id="score-display"></h3>
+                <p class="text-slate-400" id="score-message"></p>
+                <button id="retry-btn" class="mt-4 px-6 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-white font-medium transition-colors">Start Over</button>
+            </div>
+        </section>
+
+    </main>
+
+    <script src="script.js"></script>
+</body>
+</html>
