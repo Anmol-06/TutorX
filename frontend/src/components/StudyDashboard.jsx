@@ -13,32 +13,50 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
     
     // contentCache: { [topicId]: { sections: [], status: 'generating'|'complete'|'error', progress: {current, total, subtopic} } }
     const [contentCache, setContentCache] = useState({});
-    
-    // AbortController for cancelling in-flight generations when switching topics rapidly
+
+    // AbortController ref kept only for the manual Retry button path
     const abortControllerRef = useRef(null);
+
+    // Tracks which generation invocation is "authoritative". Each useEffect mount
+    // stamps a unique Symbol here. Every setContentCache call in the stream loop
+    // checks this ref — stale/duplicate streams are silently dropped.
+    const activeGenerationIdRef = useRef(null);
 
     // Auto-generate content when a topic is selected, if not already cached
     useEffect(() => {
         if (!selectedTopicId) return;
 
         const topicStatus = contentCache[selectedTopicId]?.status;
-        if (topicStatus === 'complete' || topicStatus === 'generating') {
-            return; // Already generating or done
+        if (topicStatus === 'complete') {
+            return; // Already done — nothing to fetch
         }
 
-        generateContent(selectedTopicId);
+        // Each effect invocation (including StrictMode's double-mount) gets its
+        // own unique ID and AbortController.
+        const generationId = Symbol();
+        const controller = new AbortController();
+
+        console.log('[TutorX] useEffect: new generation starting', String(generationId));
+        activeGenerationIdRef.current = generationId;
+        generateContent(selectedTopicId, controller.signal, generationId);
+
+        return () => {
+            // This fires on StrictMode unmount (Mount 1) and on topic switch.
+            console.log('[TutorX] useEffect cleanup: aborting', String(generationId));
+            controller.abort();
+        };
     }, [selectedTopicId]);
 
-
-    const generateContent = async (topicId) => {
+    const generateContent = async (topicId, signal, generationId) => {
         const topic = allTopics.find(t => t.topicId === topicId);
         if (!topic) return;
 
-        // Cancel previous request if any
-        if (abortControllerRef.current) {
-            abortControllerRef.current.abort();
+        // Guard 1: If StrictMode's cleanup already aborted this invocation
+        // synchronously before JS got here, bail out before touching any state.
+        if (signal.aborted) {
+            console.log('[TutorX] generateContent: already aborted before fetch — skipping', String(generationId));
+            return;
         }
-        abortControllerRef.current = new AbortController();
 
         setContentCache(prev => ({
             ...prev,
@@ -61,21 +79,39 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
                     context_block: contextBlock,
                     unitTitle: topic.unitTitle
                 }),
-                signal: abortControllerRef.current.signal
+                signal: signal
             });
+
+            // Guard 2: Abort may have fired while the HTTP handshake was in-flight,
+            // or a newer generation may have already been stamped into the ref.
+            // Either way, stop here — no state writes from this point forward.
+            if (signal.aborted || activeGenerationIdRef.current !== generationId) {
+                console.log('[TutorX] generateContent: aborted/superseded after fetch — stopping', String(generationId));
+                return;
+            }
 
             if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
 
             const reader = response.body.getReader();
             const decoder = new TextDecoder('utf-8');
 
+            let buffer = '';
+
             while (true) {
                 const { done, value } = await reader.read();
-                if (done) break;
+                if (done) {
+                    if (buffer.trim()) {
+                        console.warn('Stream ended with unparsed data in buffer:', buffer);
+                    }
+                    break;
+                }
 
-                const chunk = decoder.decode(value, { stream: true });
-                const lines = chunk.split('\n\n');
-                
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n\n');
+
+                // Keep the last incomplete segment in the buffer
+                buffer = lines.pop();
+
                 for (const line of lines) {
                     if (line.startsWith('data: ')) {
                         const dataStr = line.replace('data: ', '').trim();
@@ -83,34 +119,47 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
                         if (dataStr) {
                             try {
                                 const data = JSON.parse(dataStr);
-                                
+
+                                // Guard 3: Drop every state write from a stale or
+                                // aborted generation, regardless of timing.
+                                if (activeGenerationIdRef.current !== generationId) break;
+
                                 if (data.type === 'progress') {
                                     setContentCache(prev => ({
                                         ...prev,
                                         [topicId]: { ...prev[topicId], progress: data }
                                     }));
-                                } else if (data.type === 'section') {
+                                } else if (data.type === 'visual_progress') {
                                     setContentCache(prev => ({
                                         ...prev,
-                                        [topicId]: { 
-                                            ...prev[topicId], 
-                                            sections: [...(prev[topicId].sections || []), data.data] 
+                                        [topicId]: { ...prev[topicId], progress: data }
+                                    }));
+                                } else if (data.type === 'section') {
+                                    // Only update the progress label so the UI can show
+                                    // "Generating: <subtopicTitle>…" during live streaming.
+                                    // Do NOT append to sections[] here — that would duplicate
+                                    // content when 'complete' also writes the full array.
+                                    setContentCache(prev => ({
+                                        ...prev,
+                                        [topicId]: {
+                                            ...prev[topicId],
+                                            progress: { ...prev[topicId]?.progress, subtopic: data.data?.subtopicTitle }
                                         }
                                     }));
                                 } else if (data.type === 'complete') {
                                     setContentCache(prev => ({
                                         ...prev,
-                                        [topicId]: { 
-                                            status: 'complete', 
+                                        [topicId]: {
+                                            status: 'complete',
                                             sections: data.sections,
-                                            progress: null 
+                                            progress: null
                                         }
                                     }));
                                 } else if (data.type === 'error') {
                                     throw new Error(data.message);
                                 }
                             } catch (e) {
-                                console.error("Error parsing JSON chunk:", e);
+                                console.error('Error parsing JSON chunk:', e);
                             }
                         }
                     }
@@ -118,13 +167,16 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
             }
         } catch (err) {
             if (err.name === 'AbortError') {
-                console.log('Fetch aborted');
+                console.log('[TutorX] Fetch aborted (expected in StrictMode)');
             } else {
                 console.error(err);
-                setContentCache(prev => ({
-                    ...prev,
-                    [topicId]: { ...prev[topicId], status: 'error', error: err.message }
-                }));
+                // Only write the error if this generation is still authoritative
+                if (activeGenerationIdRef.current === generationId) {
+                    setContentCache(prev => ({
+                        ...prev,
+                        [topicId]: { ...prev[topicId], status: 'error', error: err.message }
+                    }));
+                }
             }
         }
     };
@@ -206,7 +258,13 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
                             <p className="text-sm opacity-80">{currentTopicData.error}</p>
                         </div>
                         <button 
-                            onClick={() => generateContent(selectedTopicId)}
+                            onClick={() => {
+                                if (abortControllerRef.current) {
+                                    abortControllerRef.current.abort();
+                                }
+                                abortControllerRef.current = new AbortController();
+                                generateContent(selectedTopicId, abortControllerRef.current.signal);
+                            }}
                             className="ml-auto px-4 py-1.5 bg-red-500/20 hover:bg-red-500/40 rounded-lg text-sm transition-colors"
                         >
                             Retry
@@ -227,9 +285,13 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
                         <Loader2 className="w-8 h-8 text-brand-400 animate-spin" />
                         <div>
                             <h3 className="text-lg font-medium text-white mb-1">
-                                {currentTopicData.progress 
+                                {currentTopicData.progress?.type === 'progress' 
                                     ? `Generating section ${currentTopicData.progress.current} of ${currentTopicData.progress.total}`
-                                    : 'Preparing topic generation...'}
+                                    : currentTopicData.progress?.type === 'visual_progress'
+                                        ? currentTopicData.progress.visualType === 'diagram'
+                                            ? 'Generating process diagram...'
+                                            : 'Finding reference image...'
+                                        : 'Preparing topic generation...'}
                             </h3>
                             {currentTopicData.progress && (
                                 <p className="text-brand-300/80 text-sm">
@@ -237,7 +299,7 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
                                 </p>
                             )}
                         </div>
-                        {currentTopicData.progress && (
+                        {currentTopicData.progress?.type === 'progress' && (
                             <div className="w-64 h-2 bg-slate-800 rounded-full overflow-hidden">
                                 <div 
                                     className="h-full bg-brand-500 transition-all duration-500 ease-out"

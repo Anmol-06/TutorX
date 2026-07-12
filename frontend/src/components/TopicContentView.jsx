@@ -3,8 +3,9 @@ import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import katex from 'katex';
+import mermaid from 'mermaid';
 import 'katex/dist/katex.min.css';
-import { BookOpen, Key, Sigma, Volume2 } from 'lucide-react';
+import { BookOpen, Key, Sigma, Volume2, Image as ImageIcon, GitFork } from 'lucide-react';
 
 /**
  * Fixes literal two-character "\n" sequences that sometimes survive JSON
@@ -18,6 +19,50 @@ import { BookOpen, Key, Sigma, Volume2 } from 'lucide-react';
 function normalizeExplanationText(text) {
     if (!text) return '';
     return text.split('\\n').join('\n');
+}
+
+/**
+ * MermaidDiagram — renders a Mermaid string into an SVG inline.
+ */
+function MermaidDiagram({ code }) {
+    const containerRef = React.useRef(null);
+    const [svg, setSvg] = React.useState('');
+    const [error, setError] = React.useState(false);
+
+    React.useEffect(() => {
+        if (!code) return;
+        mermaid.initialize({
+            startOnLoad: false,
+            theme: 'dark',
+            securityLevel: 'loose',
+        });
+        
+        const renderDiagram = async () => {
+            try {
+                // Ensure unique ID for mermaid parser
+                const id = `mermaid-${Math.random().toString(36).substr(2, 9)}`;
+                const { svg } = await mermaid.render(id, code);
+                setSvg(svg);
+                setError(false);
+            } catch (e) {
+                console.error("Mermaid parsing failed", e);
+                setError(true);
+            }
+        };
+        renderDiagram();
+    }, [code]);
+
+    if (error) {
+        return <div className="text-sm text-slate-500 py-4 italic">Unable to render process diagram.</div>;
+    }
+
+    return (
+        <div 
+            ref={containerRef}
+            className="w-full flex justify-center py-4 overflow-x-auto"
+            dangerouslySetInnerHTML={{ __html: svg }}
+        />
+    );
 }
 
 /**
@@ -104,6 +149,64 @@ export default function TopicContentView({ sections, topicTitle, onSpeak }) {
                             {normalizeExplanationText(section.explanation)}
                         </ReactMarkdown>
                     </div>
+
+                    {/*
+                     * EXPLANATION — unified markdown + inline math pipeline.
+                     * remark-math  : parses $...$ (inline) and $$...$$ (block) delimiters
+                     * rehype-katex : renders parsed math nodes via KaTeX
+                     * ReactMarkdown: handles bold, italic, headings, lists, etc.
+                     *
+                     * normalizeExplanationText converts literal "\n" sequences to real
+                     * newlines so paragraph breaks work. This function NEVER touches
+                     * the equations array or any formula_latex value.
+                     */}
+                    <div className="prose prose-invert prose-brand max-w-none text-slate-300 leading-relaxed">
+                        <ReactMarkdown
+                            remarkPlugins={[remarkMath]}
+                            rehypePlugins={[rehypeKatex]}
+                        >
+                            {normalizeExplanationText(section.explanation)}
+                        </ReactMarkdown>
+                    </div>
+
+                    {/* TRACK A: Process Diagram (Mermaid) */}
+                    {section.mermaid_code && (
+                        <div className="mt-8 bg-slate-900/50 border border-brand-500/30 rounded-xl overflow-hidden shadow-lg shadow-brand-900/20">
+                            <div className="bg-slate-800/80 px-4 py-3 border-b border-brand-500/30 flex items-center gap-2 text-sm font-semibold text-brand-300">
+                                <GitFork className="w-4 h-4" />
+                                Process Diagram
+                            </div>
+                            <div className="p-6">
+                                <MermaidDiagram code={section.mermaid_code} />
+                            </div>
+                        </div>
+                    )}
+
+                    {/* TRACK B: Reference Image */}
+                    {section.reference_image && (
+                        <div className="mt-8 bg-slate-900/50 border border-blue-500/30 rounded-xl overflow-hidden shadow-lg shadow-blue-900/20">
+                            <div className="bg-slate-800/80 px-4 py-3 border-b border-blue-500/30 flex items-center gap-2 text-sm font-semibold text-blue-300">
+                                <ImageIcon className="w-4 h-4" />
+                                Reference Image
+                            </div>
+                            <div className="p-1 flex flex-col items-center">
+                                <img 
+                                    src={section.reference_image.imageUrl} 
+                                    alt={section.reference_image.title} 
+                                    className="max-h-96 object-contain rounded-lg my-4"
+                                />
+                                <div className="w-full bg-slate-950/50 p-3 text-xs text-slate-400 text-center border-t border-slate-800 flex flex-col sm:flex-row justify-center gap-2">
+                                    <span className="font-medium text-slate-300">{section.reference_image.title.replace(/_/g, ' ')}</span>
+                                    <span className="hidden sm:inline">•</span>
+                                    <a href={section.reference_image.sourceUrl} target="_blank" rel="noreferrer" className="text-blue-400 hover:underline">
+                                        Wikimedia Commons
+                                    </a>
+                                    <span className="hidden sm:inline">•</span>
+                                    <span>License: {section.reference_image.license}</span>
+                                </div>
+                            </div>
+                        </div>
+                    )}
 
                     {/* Key Terms */}
                     {section.keyTerms && section.keyTerms.length > 0 && (
