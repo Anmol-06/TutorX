@@ -150,24 +150,7 @@ export default function TopicContentView({ sections, topicTitle, onSpeak }) {
                         </ReactMarkdown>
                     </div>
 
-                    {/*
-                     * EXPLANATION — unified markdown + inline math pipeline.
-                     * remark-math  : parses $...$ (inline) and $$...$$ (block) delimiters
-                     * rehype-katex : renders parsed math nodes via KaTeX
-                     * ReactMarkdown: handles bold, italic, headings, lists, etc.
-                     *
-                     * normalizeExplanationText converts literal "\n" sequences to real
-                     * newlines so paragraph breaks work. This function NEVER touches
-                     * the equations array or any formula_latex value.
-                     */}
-                    <div className="prose prose-invert prose-brand max-w-none text-slate-300 leading-relaxed">
-                        <ReactMarkdown
-                            remarkPlugins={[remarkMath]}
-                            rehypePlugins={[rehypeKatex]}
-                        >
-                            {normalizeExplanationText(section.explanation)}
-                        </ReactMarkdown>
-                    </div>
+
 
                     {/* TRACK A: Process Diagram (Mermaid) */}
                     {section.mermaid_code && (

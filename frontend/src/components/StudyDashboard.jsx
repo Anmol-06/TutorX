@@ -98,6 +98,14 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
             let buffer = '';
 
             while (true) {
+                // Exit immediately if aborted — don't process any buffered chunks
+                // from a stream that has been superseded by a newer mount.
+                if (signal.aborted || activeGenerationIdRef.current !== generationId) {
+                    console.log('[TutorX] stream loop: aborting mid-read', String(generationId));
+                    reader.cancel();
+                    break;
+                }
+
                 const { done, value } = await reader.read();
                 if (done) {
                     if (buffer.trim()) {
@@ -147,14 +155,22 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
                                         }
                                     }));
                                 } else if (data.type === 'complete') {
-                                    setContentCache(prev => ({
-                                        ...prev,
-                                        [topicId]: {
-                                            status: 'complete',
-                                            sections: data.sections,
-                                            progress: null
+                                    setContentCache(prev => {
+                                        // Idempotency guard: if already complete (e.g. a second
+                                        // StrictMode stream also finished), keep existing data.
+                                        if (prev[topicId]?.status === 'complete') {
+                                            console.log('[TutorX] Ignoring duplicate complete event for', topicId);
+                                            return prev;
                                         }
-                                    }));
+                                        return {
+                                            ...prev,
+                                            [topicId]: {
+                                                status: 'complete',
+                                                sections: data.sections,
+                                                progress: null
+                                            }
+                                        };
+                                    });
                                 } else if (data.type === 'error') {
                                     throw new Error(data.message);
                                 }
