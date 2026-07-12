@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import OnboardingForm from './components/OnboardingForm';
 import SyllabusInput from './components/SyllabusInput';
 import SyllabusTree from './components/SyllabusTree';
-import ChatInterface from './components/ChatInterface';
+import StudyDashboard from './components/StudyDashboard';
 import { getStoredProfile } from './utils/studentProfile';
 import { getSyllabusTree, saveSyllabusTree } from './utils/syllabusStore';
 
@@ -103,7 +103,7 @@ function App() {
         )}
 
         {appPhase === 'study' && profile && (
-            <ChatInterface
+            <StudyDashboard
                 profile={profile}
                 syllabusTree={confirmedTree}
                 onEditProfile={handleEditProfile}

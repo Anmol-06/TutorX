@@ -197,3 +197,143 @@ async def decompose_syllabus(request: SyllabusDecomposeRequest):
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Decomposition failed: {str(e)}")
+
+
+# ---------------------------------------------------------------------------
+# /api/generate-topic-content — Deep Content Generation (Stage 3)
+# ---------------------------------------------------------------------------
+
+class KeyTerm(BaseModel):
+    term: str = Field(description="The technical term being defined")
+    definition: str = Field(description="Clear definition of the term")
+    example: str = Field(description="Concrete everyday example or analogy")
+
+class EquationDef(BaseModel):
+    formula_latex: str = Field(description="The formula in LaTeX format")
+    explanation: str = Field(description="Plain-language explanation of what each term means")
+
+class SubtopicSection(BaseModel):
+    subtopicTitle: str = Field(description="Title of this subtopic")
+    explanation: str = Field(description="Detailed, multi-paragraph, textbook-depth markdown text explaining this subtopic")
+    keyTerms: list[KeyTerm] = Field(description="Key terms introduced in this section")
+    equations: list[EquationDef] = Field(description="Equations relevant to this section, if any. Empty array if not applicable.")
+
+class TopicContentResponse(BaseModel):
+    topicId: str
+    sections: list[SubtopicSection]
+
+class TopicContentRequest(BaseModel):
+    topicId: str
+    topicTitle: str
+    subtopics: list[str]
+    complexityLevel: str
+    needsDiagram: bool
+    needsEquations: bool
+    context_block: str
+    unitTitle: str
+
+def _call_subtopic_llm(prompt: str) -> dict:
+    """Call Gemini for a single subtopic with one retry on parse failure."""
+    last_error = None
+    for attempt in range(2):
+        try:
+            response = client.models.generate_content(
+                model="gemini-3.5-flash",
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=SubtopicSection,
+                    temperature=0.2,
+                ),
+            )
+            raw = response.text
+            cleaned = _strip_markdown_fences(raw)
+            return json.loads(cleaned)
+        except Exception as e:
+            last_error = e
+            if attempt == 0:
+                continue
+    raise last_error
+
+@app.post("/api/generate-topic-content")
+async def generate_topic_content(request: TopicContentRequest):
+    topic_id = request.topicId
+    complexity = request.complexityLevel
+    cache_file = f"cache/{topic_id}_{complexity}.json"
+
+    # Serve from cache if available (Level 1 content is shared across students at the same complexity)
+    if os.path.exists(cache_file):
+        def stream_cache():
+            with open(cache_file, "r") as f:
+                data = json.load(f)
+            yield f"data: {json.dumps({'type': 'complete', 'topicId': topic_id, 'sections': data['sections']})}\n\n"
+        return StreamingResponse(stream_cache(), media_type="text/event-stream")
+
+    def event_stream():
+        sections = []
+        total = len(request.subtopics)
+
+        try:
+            for i, subtopic in enumerate(request.subtopics):
+                # Emit progress update
+                progress_msg = json.dumps({
+                    "type": "progress",
+                    "current": i + 1,
+                    "total": total,
+                    "subtopic": subtopic
+                })
+                yield f"data: {progress_msg}\n\n"
+
+                # Construct focused prompt for this specific subtopic
+                prompt = (
+                    f"You are an expert textbook author. Your task is to write a highly detailed, textbook-quality "
+                    f"explanation for ONE specific subtopic. Do NOT write a short summary — produce multiple paragraphs "
+                    f"with genuine depth.\n\n"
+                    f"Unit: {request.unitTitle}\n"
+                    f"Topic: {request.topicTitle}\n"
+                    f"Subtopic to explain: {subtopic}\n\n"
+                    f"Rules:\n"
+                    f"- Tailor depth and vocabulary to the following student context: {request.context_block}\n"
+                    f"  (If struggling, provide MORE scaffolding and examples, not less material.)\n"
+                    f"- Define every technical term the first time it is used with a concrete, everyday example/analogy.\n"
+                )
+
+                if request.needsEquations:
+                    prompt += (
+                        "- This topic involves equations. Include the actual relevant equations/formulas formatted in LaTeX, "
+                        "with a plain-language explanation of what each term means.\n"
+                    )
+
+                prompt += "\nOutput strictly as the requested JSON schema."
+
+                # Call LLM and append result
+                section_data = _call_subtopic_llm(prompt)
+                sections.append(section_data)
+
+                # Emit the section as it finishes
+                section_msg = json.dumps({
+                    "type": "section",
+                    "data": section_data
+                })
+                yield f"data: {section_msg}\n\n"
+
+            # Final payload
+            final_data = {
+                "topicId": topic_id,
+                "sections": sections
+            }
+            
+            # Save to cache
+            os.makedirs("cache", exist_ok=True)
+            with open(cache_file, "w") as f:
+                json.dump(final_data, f)
+
+            yield f"data: {json.dumps({'type': 'complete', 'topicId': topic_id, 'sections': sections})}\n\n"
+
+        except Exception as e:
+            error_data = json.dumps({"type": "error", "message": str(e)})
+            yield f"data: {error_data}\n\n"
+            
+        yield "data: [DONE]\n\n"
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream")
