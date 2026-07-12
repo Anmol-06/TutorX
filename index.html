@@ -96,10 +96,17 @@
 
         <!-- Explanation Container -->
         <section id="explanation-container" class="hidden glass-panel p-6 sm:p-8 rounded-2xl shadow-xl border border-slate-700/50 min-h-[200px] flex-col relative">
-            <h2 class="text-xl font-semibold text-white mb-4 flex items-center gap-2">
-                <div class="w-2 h-2 rounded-full bg-brand-500 animate-pulse"></div>
-                Your Custom Explanation
-            </h2>
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-xl font-semibold text-white flex items-center gap-2">
+                    <div class="w-2 h-2 rounded-full bg-brand-500 animate-pulse"></div>
+                    Your Custom Explanation
+                </h2>
+                <button id="speak-btn" class="hidden text-brand-400 hover:text-brand-300 transition-colors p-2 rounded-lg hover:bg-slate-700/50 focus:outline-none" title="Listen to Explanation">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path>
+                    </svg>
+                </button>
+            </div>
             <div id="explanation-content" class="prose prose-invert prose-brand max-w-none text-slate-300 leading-relaxed whitespace-pre-wrap"></div>
             <div id="typing-indicator" class="mt-2 hidden">
                 <span class="inline-block w-1.5 h-4 bg-brand-500 animate-blink"></span>

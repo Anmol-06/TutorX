@@ -15,9 +15,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const scoreDisplay = document.getElementById('score-display');
     const scoreMessage = document.getElementById('score-message');
     const retryBtn = document.getElementById('retry-btn');
+    const speakBtn = document.getElementById('speak-btn');
 
     let selectedVibe = 'Strict Academic';
     let fullExplanationText = "";
+    let isSpeaking = false;
     
     // Vibe selection logic
     vibeBtns.forEach(btn => {
@@ -58,6 +60,9 @@ document.addEventListener('DOMContentLoaded', () => {
         generateBtn.disabled = true;
         loadingSpinner.classList.remove('hidden');
         typingIndicator.classList.remove('hidden');
+        speakBtn.classList.add('hidden');
+        window.speechSynthesis.cancel();
+        isSpeaking = false;
 
         try {
             // Using fetch to read SSE stream
@@ -111,6 +116,7 @@ document.addEventListener('DOMContentLoaded', () => {
             
             // Finished streaming
             typingIndicator.classList.add('hidden');
+            speakBtn.classList.remove('hidden');
             
             // Trigger Quiz Generation
             generateQuiz(fullExplanationText);
@@ -122,6 +128,51 @@ document.addEventListener('DOMContentLoaded', () => {
         } finally {
             generateBtn.disabled = false;
             loadingSpinner.classList.add('hidden');
+        }
+    });
+
+    speakBtn.addEventListener('click', () => {
+        if (!fullExplanationText) return;
+
+        if (window.speechSynthesis.speaking) {
+            if (isSpeaking) {
+                window.speechSynthesis.pause();
+                isSpeaking = false;
+                speakBtn.classList.add('text-slate-400');
+                speakBtn.classList.remove('text-brand-400');
+            } else {
+                window.speechSynthesis.resume();
+                isSpeaking = true;
+                speakBtn.classList.add('text-brand-400');
+                speakBtn.classList.remove('text-slate-400');
+            }
+        } else {
+            // Strip markdown formatting for cleaner speech
+            const cleanText = fullExplanationText.replace(/[*#]/g, '');
+            const utterance = new SpeechSynthesisUtterance(cleanText);
+            
+            // Tweak voice based on vibe
+            if (selectedVibe === "Strict Academic") {
+                utterance.pitch = 0.8;
+                utterance.rate = 0.9;
+            } else if (selectedVibe === "Gen Z Slang") {
+                utterance.rate = 1.1;
+                utterance.pitch = 1.1;
+            } else if (selectedVibe === "Explain Like I'm 5") {
+                utterance.pitch = 1.3;
+                utterance.rate = 0.95;
+            }
+
+            utterance.onend = () => {
+                isSpeaking = false;
+                speakBtn.classList.add('text-brand-400');
+                speakBtn.classList.remove('text-slate-400');
+            };
+
+            window.speechSynthesis.speak(utterance);
+            isSpeaking = true;
+            speakBtn.classList.add('text-brand-400');
+            speakBtn.classList.remove('text-slate-400');
         }
     });
 
