@@ -260,59 +260,116 @@ function SafeEquation({ formula }) {
     }
 }
 
-export default function TopicContentView({ sections, topicTitle, onSpeak, speakingSection, comparisonTable }) {
+const ShimmerLoader = () => (
+    <div className="space-y-3 animate-pulse py-2">
+        <div className="h-4 bg-slate-800 rounded w-full"></div>
+        <div className="h-4 bg-slate-800 rounded w-11/12"></div>
+        <div className="h-4 bg-slate-800 rounded w-4/5"></div>
+        <div className="h-4 bg-slate-800 rounded w-full"></div>
+        <div className="h-4 bg-slate-800 rounded w-5/6"></div>
+    </div>
+);
+
+export default function TopicContentView({ 
+    sections, 
+    topicTitle, 
+    onSpeak, 
+    speakingSection, 
+    comparisonTable,
+    activeStyle = 'Standard textbook',
+    onStyleChange,
+    revoicedCache = {},
+    revoicingStatus = {}
+}) {
     if (!sections || sections.length === 0) return null;
 
     return (
         <div className="space-y-12">
-            <header>
-                <h1 className="text-3xl font-bold text-white mb-2">{topicTitle}</h1>
-                <div className="h-1 w-20 bg-brand-500 rounded-full"></div>
+            <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-800 pb-6 mb-8">
+                <div>
+                    <h1 className="text-3xl font-bold text-white mb-2">{topicTitle}</h1>
+                    <div className="h-1 w-20 bg-brand-500 rounded-full"></div>
+                </div>
+                
+                {onStyleChange && (
+                    <div className="flex items-center gap-1.5 bg-slate-900/50 p-1.5 rounded-xl border border-slate-800 shrink-0">
+                        {[
+                            { id: 'Standard textbook', label: 'Standard' },
+                            { id: 'Gen Z Slang', label: 'Gen Z' },
+                            { id: "Explain Like I'm 5", label: 'ELI5' },
+                            { id: 'Exam-focused', label: 'Exam' }
+                        ].map(style => (
+                            <button
+                                key={style.id}
+                                onClick={() => onStyleChange(style.id)}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 ${
+                                    activeStyle === style.id
+                                        ? 'bg-brand-500 text-white shadow-lg shadow-brand-500/20'
+                                        : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+                                }`}
+                            >
+                                {style.label}
+                            </button>
+                        ))}
+                    </div>
+                )}
             </header>
 
-            {sections.map((section, idx) => (
-                <section key={idx} className="glass-panel p-6 sm:p-8 rounded-2xl border border-slate-700/50 space-y-6">
-                    <div className="flex justify-between items-start">
-                        <h2 className="text-2xl font-semibold text-white flex items-center gap-2">
-                            <BookOpen className="text-brand-400 w-6 h-6" />
-                            {section.subtopicTitle}
-                        </h2>
-                        {onSpeak && (
-                            <button
-                                onClick={() => onSpeak(section.explanation, section.subtopicTitle)}
-                                className={`p-2 rounded-lg transition-colors ${
-                                    speakingSection === section.subtopicTitle
-                                        ? 'text-brand-400 bg-brand-400/10'
-                                        : 'text-slate-400 hover:text-brand-400 hover:bg-slate-800'
-                                }`}
-                                title={speakingSection === section.subtopicTitle ? 'Stop reading' : 'Read aloud'}
-                            >
-                                {speakingSection === section.subtopicTitle
-                                    ? <VolumeX className="w-5 h-5" />
-                                    : <Volume2 className="w-5 h-5" />
-                                }
-                            </button>
-                        )}
-                    </div>
+            {sections.map((section, idx) => {
+                const isActiveRevoicing = revoicingStatus[section.subtopicTitle] === 'loading';
+                const activeExplanation = activeStyle === 'Standard textbook'
+                    ? section.explanation
+                    : (revoicedCache[section.subtopicTitle]?.[activeStyle] ||
+                       section.revoiced?.[activeStyle] ||
+                       section.explanation);
 
-                    {/*
-                     * EXPLANATION — unified markdown + inline math pipeline.
-                     * remark-math  : parses $...$ (inline) and $$...$$ (block) delimiters
-                     * rehype-katex : renders parsed math nodes via KaTeX
-                     * ReactMarkdown: handles bold, italic, headings, lists, etc.
-                     *
-                     * normalizeExplanationText converts literal "\n" sequences to real
-                     * newlines so paragraph breaks work. This function NEVER touches
-                     * the equations array or any formula_latex value.
-                     */}
-                    <div className="prose prose-invert prose-brand max-w-none text-slate-300 leading-relaxed">
-                        <ReactMarkdown
-                            remarkPlugins={[remarkMath]}
-                            rehypePlugins={[rehypeKatex]}
-                        >
-                            {normalizeExplanationText(section.explanation)}
-                        </ReactMarkdown>
-                    </div>
+                return (
+                    <section key={idx} className="glass-panel p-6 sm:p-8 rounded-2xl border border-slate-700/50 space-y-6">
+                        <div className="flex justify-between items-start">
+                            <h2 className="text-2xl font-semibold text-white flex items-center gap-2">
+                                <BookOpen className="text-brand-400 w-6 h-6" />
+                                {section.subtopicTitle}
+                            </h2>
+                            {onSpeak && (
+                                <button
+                                    onClick={() => onSpeak(activeExplanation, section.subtopicTitle)}
+                                    className={`p-2 rounded-lg transition-colors ${
+                                        speakingSection === section.subtopicTitle
+                                            ? 'text-brand-400 bg-brand-400/10'
+                                            : 'text-slate-400 hover:text-brand-400 hover:bg-slate-800'
+                                    }`}
+                                    title={speakingSection === section.subtopicTitle ? 'Stop reading' : 'Read aloud'}
+                                >
+                                    {speakingSection === section.subtopicTitle
+                                        ? <VolumeX className="w-5 h-5" />
+                                        : <Volume2 className="w-5 h-5" />
+                                    }
+                                </button>
+                            )}
+                        </div>
+
+                        {/*
+                         * EXPLANATION — unified markdown + inline math pipeline.
+                         * remark-math  : parses $...$ (inline) and $$...$$ (block) delimiters
+                         * rehype-katex : renders parsed math nodes via KaTeX
+                         * ReactMarkdown: handles bold, italic, headings, lists, etc.
+                         *
+                         * normalizeExplanationText converts literal "\n" sequences to real
+                         * newlines so paragraph breaks work. This function NEVER touches
+                         * the equations array or any formula_latex value.
+                         */}
+                        <div className="prose prose-invert prose-brand max-w-none text-slate-300 leading-relaxed">
+                            {isActiveRevoicing ? (
+                                <ShimmerLoader />
+                            ) : (
+                                <ReactMarkdown
+                                    remarkPlugins={[remarkMath]}
+                                    rehypePlugins={[rehypeKatex]}
+                                >
+                                    {normalizeExplanationText(activeExplanation)}
+                                </ReactMarkdown>
+                            )}
+                        </div>
 
 
 
@@ -430,7 +487,8 @@ export default function TopicContentView({ sections, topicTitle, onSpeak, speaki
                         </div>
                     )}
                 </section>
-            ))}
+            );
+        })}
 
             {/* Comparison/Difference Table */}
             {comparisonTable && comparisonTable.comparison_applicable && comparisonTable.compared_items && comparisonTable.compared_items.length >= 2 && (

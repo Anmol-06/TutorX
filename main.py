@@ -321,6 +321,17 @@ class TopicContentRequest(BaseModel):
     context_block: str
     unitTitle: str
 
+class RevoiceRequest(BaseModel):
+    topicId: str
+    subtopicTitle: str
+    explanation: str
+    learningStyle: str
+    complexityLevel: str
+
+class RevoiceLLMResponse(BaseModel):
+    revoiced_explanation: str
+
+
 def _call_subtopic_llm(prompt: str) -> dict:
     """Call Gemini for a single subtopic with retry-with-backoff on 429.
     Uses SubtopicLLMSchema — the lean schema without visual fields."""
@@ -1164,3 +1175,92 @@ async def generate_quiz(request: QuizRequest):
             last_exc = e
             continue
     raise HTTPException(status_code=500, detail=str(last_exc))
+
+
+@app.post("/api/revoice-section")
+async def revoice_section(request: RevoiceRequest):
+    # 1. Standard textbook is an optimization: return immediately
+    if request.learningStyle == "Standard textbook":
+        return {"revoiced_explanation": request.explanation}
+
+    # 2. Check Cache
+    cache_file = f"cache/{request.topicId}_{request.complexityLevel}.json"
+    if os.path.exists(cache_file):
+        try:
+            with open(cache_file, "r") as f:
+                cache_data = json.load(f)
+            
+            for section in cache_data.get("sections", []):
+                if section.get("subtopicTitle") == request.subtopicTitle:
+                    revoiced_dict = section.get("revoiced", {})
+                    if request.learningStyle in revoiced_dict:
+                        print(f"  [REVOICE CACHE HIT] {request.subtopicTitle} -> {request.learningStyle}")
+                        return {"revoiced_explanation": revoiced_dict[request.learningStyle]}
+        except Exception as e:
+            print(f"  [REVOICE CACHE READ ERROR] {e}")
+
+    # 3. Call LLM to re-voice
+    prompt = (
+        f"You are a pedagogical tone-translation expert. Your job is to rewrite the delivery style of an educational explanation "
+        f"WITHOUT altering the underlying factual content, scientific terms introduced, depth, or meaning.\n\n"
+        f"Underlying factual content to rewrite:\n{request.explanation}\n\n"
+        f"Target delivery style: {request.learningStyle}\n"
+        f"Student's grade / complexity level: {request.complexityLevel}\n\n"
+        f"Style Rules:\n"
+        f"- Gen Z Slang: Use a conversational, high-energy tone with current Gen Z slang (e.g. 'no cap', 'fr fr', 'slay', 'lowkey', 'vibing'). "
+        f"Keep the science 100% accurate. Technical terms must remain in the explanation but be explained with casual/slang phrasing.\n"
+        f"- Explain Like I'm 5: Simplify vocabulary and sentence structure. Use vivid, relatable everyday analogies. "
+        f"IMPORTANT: You must NOT remove or water down the actual scientific concepts or depth expected for the '{request.complexityLevel}' complexity. "
+        f"Instead, use extra scaffolding and clearer analogies to make the same concepts accessible.\n"
+        f"- Exam-focused: Emphasize precise exam-board terminology. Remove conversational asides. "
+        f"Include a short, clearly separated block 'Remember for exams:' highlighting key definitions or common pitfalls.\n\n"
+        f"Output strictly as a JSON object matching this schema: {{ \"revoiced_explanation\": \"...\" }}"
+    )
+
+    try:
+        def _call():
+            response = client.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=RevoiceLLMResponse,
+                    temperature=0.3,
+                )
+            )
+            return json.loads(_strip_markdown_fences(response.text))
+        
+        loop = asyncio.get_running_loop()
+        res = await loop.run_in_executor(None, lambda: _gemini_call_with_retry(_call))
+        revoiced_explanation = res.get("revoiced_explanation", "")
+
+        if not revoiced_explanation:
+            raise Exception("Empty revoiced explanation returned from LLM")
+            
+        # 4. Write back to Cache
+        if os.path.exists(cache_file):
+            try:
+                with open(cache_file, "r") as f:
+                    cache_data = json.load(f)
+                
+                updated = False
+                for section in cache_data.get("sections", []):
+                    if section.get("subtopicTitle") == request.subtopicTitle:
+                        if "revoiced" not in section:
+                            section["revoiced"] = {}
+                        section["revoiced"][request.learningStyle] = revoiced_explanation
+                        updated = True
+                        break
+                
+                if updated:
+                    with open(cache_file, "w") as f:
+                        json.dump(cache_data, f)
+                    print(f"  [REVOICE CACHE SAVED] {request.subtopicTitle} -> {request.learningStyle}")
+            except Exception as e:
+                print(f"  [REVOICE CACHE WRITE ERROR] {e}")
+
+        return {"revoiced_explanation": revoiced_explanation}
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+

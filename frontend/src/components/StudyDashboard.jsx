@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { buildContextBlock } from '../utils/studentProfile';
+import { buildContextBlock, saveProfile } from '../utils/studentProfile';
 import TopicContentView from './TopicContentView';
 import { Loader2, CheckCircle2, Circle, AlertCircle, ArrowLeft, LayoutTemplate } from 'lucide-react';
 
@@ -13,6 +13,11 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
     
     // contentCache: { [topicId]: { sections: [], status: 'generating'|'complete'|'error', progress: {current, total, subtopic} } }
     const [contentCache, setContentCache] = useState({});
+
+    // Persona Re-voicing States
+    const [activeStyle, setActiveStyle] = useState(profile?.learningStyle || 'Standard textbook');
+    const [revoicedCache, setRevoicedCache] = useState({}); // { [subtopicTitle]: { [style]: revoicedText } }
+    const [revoicingStatus, setRevoicingStatus] = useState({}); // { [subtopicTitle]: 'idle' | 'loading' | 'error' }
 
     // TTS state: track which section title is currently being spoken
     const [speakingSection, setSpeakingSection] = useState(null); // subtopicTitle string or null
@@ -269,11 +274,11 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
         const utterance = new SpeechSynthesisUtterance(cleanText);
 
         // Apply learning-style voice tuning
-        if (profile.learningStyle === 'Strict Academic') {
+        if (activeStyle === 'Strict Academic') {
             utterance.pitch = 0.8; utterance.rate = 0.9;
-        } else if (profile.learningStyle === "Gen Z Slang") {
+        } else if (activeStyle === "Gen Z Slang") {
             utterance.rate = 1.1; utterance.pitch = 1.1;
-        } else if (profile.learningStyle === "Explain Like I'm 5") {
+        } else if (activeStyle === "Explain Like I'm 5") {
             utterance.pitch = 1.3; utterance.rate = 0.95;
         }
 
@@ -348,7 +353,84 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
         }
     };
 
+    /** Sync activeStyle when profile prop's style changes (e.g. from onboarding edit) */
+    useEffect(() => {
+        if (profile?.learningStyle) {
+            setActiveStyle(profile.learningStyle);
+        }
+    }, [profile?.learningStyle]);
+
+    /** Fetch re-voiced explanations for any missing sections when active style is non-standard */
+    const triggerRevoicing = async (sectionsList, style) => {
+        if (style === 'Standard textbook' || !sectionsList) return;
+
+        sectionsList.forEach(async (section) => {
+            const title = section.subtopicTitle;
+            // Check if already cached in session state or pre-cached in section object from backend
+            const isCached = revoicedCache[title]?.[style] || section.revoiced?.[style];
+            if (isCached) return;
+
+            // Check if already loading
+            if (revoicingStatus[title] === 'loading') return;
+
+            setRevoicingStatus(prev => ({ ...prev, [title]: 'loading' }));
+
+            try {
+                const response = await fetch('/api/revoice-section', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        topicId: selectedTopicId,
+                        subtopicTitle: title,
+                        explanation: section.explanation,
+                        learningStyle: style,
+                        complexityLevel: currentTopicObj?.complexityLevel || 'Foundational'
+                    })
+                });
+
+                if (!response.ok) throw new Error('Failed to re-voice section');
+                const data = await response.json();
+
+                setRevoicedCache(prev => ({
+                    ...prev,
+                    [title]: {
+                        ...(prev[title] || {}),
+                        [style]: data.revoiced_explanation
+                    }
+                }));
+                setRevoicingStatus(prev => ({ ...prev, [title]: 'idle' }));
+            } catch (err) {
+                console.error(`[REVOICE ERROR] Failed for ${title}:`, err);
+                setRevoicingStatus(prev => ({ ...prev, [title]: 'error' }));
+            }
+        });
+    };
+
+    /** Trigger re-voicing whenever the topic sections change/finish generating, or style is switched */
     const currentTopicData = contentCache[selectedTopicId] || { status: 'pending', sections: [] };
+
+    useEffect(() => {
+        if (currentTopicData.status === 'complete' && currentTopicData.sections) {
+            triggerRevoicing(currentTopicData.sections, activeStyle);
+        }
+    }, [selectedTopicId, currentTopicData.status, activeStyle, currentTopicData.sections]);
+
+    const handleStyleChange = (newStyle) => {
+        console.log("[REVOICE] Switching learning style to:", newStyle);
+        setActiveStyle(newStyle);
+        // Persist to local storage profile key so it's remembered on next visit
+        const stored = localStorage.getItem('tutorx_student_profile');
+        if (stored) {
+            try {
+                const parsed = JSON.parse(stored);
+                parsed.learningStyle = newStyle;
+                saveProfile(parsed);
+            } catch (e) {
+                console.error("Failed to persist updated style in profile", e);
+            }
+        }
+    };
+
     const currentTopicObj = allTopics.find(t => t.topicId === selectedTopicId);
 
     return (
@@ -430,6 +512,10 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
                     onSpeak={handleSpeak}
                     speakingSection={speakingSection}
                     comparisonTable={currentTopicData.comparison_table}
+                    activeStyle={activeStyle}
+                    onStyleChange={handleStyleChange}
+                    revoicedCache={revoicedCache}
+                    revoicingStatus={revoicingStatus}
                 />
 
                 {/* Loading State for active generation */}
