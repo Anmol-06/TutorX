@@ -5,7 +5,7 @@ import rehypeKatex from 'rehype-katex';
 import katex from 'katex';
 import mermaid from 'mermaid';
 import 'katex/dist/katex.min.css';
-import { BookOpen, Key, Sigma, Volume2, Image as ImageIcon, GitFork, Lightbulb } from 'lucide-react';
+import { BookOpen, Key, Sigma, Volume2, Image as ImageIcon, GitFork, Lightbulb, HelpCircle, ChevronDown, ChevronUp, CheckCircle, XCircle, RefreshCw } from 'lucide-react';
 
 /**
  * Fixes literal two-character "\n" sequences that sometimes survive JSON
@@ -19,6 +19,163 @@ import { BookOpen, Key, Sigma, Volume2, Image as ImageIcon, GitFork, Lightbulb }
 function normalizeExplanationText(text) {
     if (!text) return '';
     return text.split('\\n').join('\n');
+}
+
+function SubtopicQuiz({ quiz, subtopicTitle }) {
+    const [isOpen, setIsOpen] = React.useState(false);
+    const [selectedAnswers, setSelectedAnswers] = React.useState({}); // index -> option_index
+
+    if (!quiz || !quiz.quiz_applicable || !quiz.questions || quiz.questions.length === 0) {
+        return null;
+    }
+
+    const questions = quiz.questions;
+    const answeredCount = Object.keys(selectedAnswers).length;
+    const totalQuestions = questions.length;
+    
+    // Calculate score
+    let score = 0;
+    questions.forEach((q, idx) => {
+        if (selectedAnswers[idx] === q.correct_index) {
+            score++;
+        }
+    });
+
+    const isAllAttempted = answeredCount === totalQuestions;
+
+    const handleSelectOption = (qIdx, optIdx) => {
+        if (selectedAnswers[qIdx] !== undefined) return;
+        setSelectedAnswers(prev => ({
+            ...prev,
+            [qIdx]: optIdx
+        }));
+    };
+
+    const handleReset = () => {
+        setSelectedAnswers({});
+    };
+
+    return (
+        <div className="mt-8 bg-slate-900/40 border border-slate-700/50 rounded-xl overflow-hidden shadow-lg backdrop-blur-md">
+            {/* Header Accordion */}
+            <button 
+                onClick={() => setIsOpen(!isOpen)}
+                className="w-full flex items-center justify-between px-5 py-4 bg-slate-800/40 hover:bg-slate-800/70 transition-colors text-left"
+            >
+                <div className="flex items-center gap-3">
+                    <HelpCircle className="w-5 h-5 text-indigo-400" />
+                    <div>
+                        <span className="font-semibold text-slate-200">Knowledge Check</span>
+                        <p className="text-xs text-slate-400 mt-0.5 font-sans">Test your understanding of {subtopicTitle}</p>
+                    </div>
+                </div>
+                <div className="flex items-center gap-3">
+                    {answeredCount > 0 && (
+                        <span className={`text-xs px-2.5 py-1 rounded-full font-semibold border ${
+                            isAllAttempted 
+                                ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-300' 
+                                : 'bg-slate-850 border-slate-750 text-slate-400'
+                        }`}>
+                            Score: {score}/{totalQuestions}
+                        </span>
+                    )}
+                    {isOpen ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+                </div>
+            </button>
+
+            {/* Collapsible Content */}
+            {isOpen && (
+                <div className="p-6 border-t border-slate-850 space-y-8 bg-slate-950/20">
+                    {questions.map((q, qIdx) => {
+                        const selectedOpt = selectedAnswers[qIdx];
+                        const isAnswered = selectedOpt !== undefined;
+
+                        return (
+                            <div key={qIdx} className="space-y-4 pb-6 border-b border-slate-850 last:border-b-0 last:pb-0">
+                                <div className="flex gap-2">
+                                    <span className="text-indigo-400 font-mono text-sm mt-0.5">{qIdx + 1}.</span>
+                                    <h4 className="text-sm font-semibold text-slate-200 leading-relaxed font-sans">{q.question}</h4>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pl-5">
+                                    {q.options.map((option, optIdx) => {
+                                        const isSelected = selectedOpt === optIdx;
+                                        const isCorrect = q.correct_index === optIdx;
+                                        
+                                        let btnStyle = "border-slate-800 bg-slate-900/30 text-slate-350 hover:bg-slate-800/40 hover:border-slate-700";
+                                        let badgeIcon = null;
+
+                                        if (isAnswered) {
+                                            if (isSelected) {
+                                                if (isCorrect) {
+                                                    btnStyle = "border-emerald-500/50 bg-emerald-500/10 text-emerald-250 font-semibold";
+                                                    badgeIcon = <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />;
+                                                } else {
+                                                    btnStyle = "border-rose-500/50 bg-rose-500/10 text-rose-250 font-semibold";
+                                                    badgeIcon = <XCircle className="w-4 h-4 text-rose-400 shrink-0" />;
+                                                }
+                                            } else if (isCorrect) {
+                                                btnStyle = "border-emerald-500/30 bg-emerald-500/5 text-emerald-350/80 font-semibold";
+                                                badgeIcon = <CheckCircle className="w-4 h-4 text-emerald-400/60 shrink-0" />;
+                                            } else {
+                                                btnStyle = "border-slate-850 bg-slate-950/20 text-slate-600 pointer-events-none";
+                                            }
+                                        }
+
+                                        return (
+                                            <button
+                                                key={optIdx}
+                                                disabled={isAnswered}
+                                                onClick={() => handleSelectOption(qIdx, optIdx)}
+                                                className={`flex items-center justify-between p-3 text-xs border rounded-xl transition-all duration-200 font-sans ${btnStyle}`}
+                                            >
+                                                <span className="flex items-start gap-1.5">
+                                                    <span className="font-mono font-semibold text-indigo-400 shrink-0">{String.fromCharCode(65 + optIdx)}.</span>
+                                                    <span>{option}</span>
+                                                </span>
+                                                {badgeIcon}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                {/* Explanation Panel */}
+                                {isAnswered && (
+                                    <div className={`mt-3 p-4 rounded-xl border pl-5 ${
+                                        selectedOpt === q.correct_index
+                                            ? 'bg-emerald-500/5 border-emerald-500/20 text-slate-300'
+                                            : 'bg-rose-500/5 border-rose-500/20 text-slate-300'
+                                    }`}>
+                                        <div className="flex items-center gap-2 mb-1.5">
+                                            <span className={`text-xs font-bold uppercase tracking-wider font-sans ${
+                                                selectedOpt === q.correct_index ? 'text-emerald-400' : 'text-rose-400'
+                                            }`}>
+                                                {selectedOpt === q.correct_index ? 'Correct!' : 'Incorrect'}
+                                            </span>
+                                        </div>
+                                        <p className="text-xs leading-relaxed text-slate-350 font-sans">{q.explanation}</p>
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })}
+
+                    {/* Reset button */}
+                    {answeredCount > 0 && (
+                        <div className="flex justify-end pt-2">
+                            <button
+                                onClick={handleReset}
+                                className="flex items-center gap-2 text-xs font-semibold px-4 py-2 border border-slate-700 bg-slate-800/50 hover:bg-slate-700/60 text-slate-300 rounded-xl transition-all font-sans"
+                            >
+                                <RefreshCw className="w-3.5 h-3.5" />
+                                <span>Reset / Retry Quiz</span>
+                            </button>
+                        </div>
+                    )}
+                </div>
+            )}
+        </div>
+    );
 }
 
 /**
@@ -236,6 +393,9 @@ export default function TopicContentView({ sections, topicTitle, onSpeak, compar
                             </div>
                         </div>
                     )}
+
+                    {/* Knowledge Check Quiz */}
+                    <SubtopicQuiz quiz={section.quiz} subtopicTitle={section.subtopicTitle} />
 
                     {/*
                      * EQUATIONS — completely separate pipeline via SafeEquation.

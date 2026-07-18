@@ -295,6 +295,22 @@ class ComparisonRequest(BaseModel):
     topicTitle: str
     sections: list[dict]
 
+class QuizQuestion(BaseModel):
+    question: str = Field(description="A clear, conceptual multiple-choice question testing understanding (recall, application, or targeting a common misconception).")
+    options: list[str] = Field(description="Exactly 4 unique options.")
+    correct_index: int = Field(description="The 0-based index of the correct option (0, 1, 2, or 3).")
+    explanation: str = Field(description="Detailed explanation of why the correct option is correct and why other options are wrong or represent common mistakes.")
+
+class QuizResponse(BaseModel):
+    quiz_applicable: bool = Field(description="True if the subtopic contains enough substantive material to warrant a quiz, False if it is pure setup/context.", default=True)
+    questions: list[QuizQuestion] = Field(description="3 to 5 multiple-choice questions.", default_factory=list)
+
+class QuizRequest(BaseModel):
+    subtopicTitle: str
+    explanation: str
+    keyTerms: list[dict] = []
+    complexityLevel: str
+
 class TopicContentRequest(BaseModel):
     topicId: str
     topicTitle: str
@@ -672,6 +688,74 @@ def _validate_comparison_table(ct: dict, sections: list[dict]) -> dict:
 
     return ct
 
+def _validate_quiz(quiz_data: dict) -> bool:
+    """
+    Validates that a generated quiz is structurally sound:
+    - exactly one correct_index per question (0-3)
+    - exactly 4 unique options
+    - question and explanation are non-empty
+    - explanation does not just restate the question or correct answer
+    - 3 to 5 questions
+    """
+    if not quiz_data.get("quiz_applicable"):
+        return True
+    
+    questions = quiz_data.get("questions")
+    if not isinstance(questions, list):
+        print("  [QUIZ VALIDATION FAILED] questions is not a list")
+        return False
+        
+    if not (3 <= len(questions) <= 5):
+        print(f"  [QUIZ VALIDATION FAILED] invalid number of questions: {len(questions)}")
+        return False
+        
+    for i, q in enumerate(questions):
+        if not isinstance(q, dict):
+            print(f"  [QUIZ VALIDATION FAILED] question {i} is not a dict")
+            return False
+            
+        question_text = q.get("question", "").strip()
+        if not question_text:
+            print(f"  [QUIZ VALIDATION FAILED] question {i} has empty text")
+            return False
+            
+        options = q.get("options")
+        if not isinstance(options, list) or len(options) != 4:
+            print(f"  [QUIZ VALIDATION FAILED] question {i} options list must have exactly 4 items")
+            return False
+            
+        # check unique options
+        seen_options = set()
+        for idx, opt in enumerate(options):
+            if not isinstance(opt, str) or not opt.strip():
+                print(f"  [QUIZ VALIDATION FAILED] question {i} option {idx} is empty or not string")
+                return False
+            opt_clean = opt.strip().lower()
+            if opt_clean in seen_options:
+                print(f"  [QUIZ VALIDATION FAILED] question {i} has duplicate option: '{opt}'")
+                return False
+            seen_options.add(opt_clean)
+            
+        correct_index = q.get("correct_index")
+        if not isinstance(correct_index, int) or not (0 <= correct_index <= 3):
+            print(f"  [QUIZ VALIDATION FAILED] question {i} has invalid correct_index: {correct_index}")
+            return False
+            
+        explanation = q.get("explanation", "").strip()
+        if not explanation:
+            print(f"  [QUIZ VALIDATION FAILED] question {i} has empty explanation")
+            return False
+            
+        # explanation must not just restate the question or correct answer
+        q_lower = question_text.lower()
+        exp_lower = explanation.lower()
+        correct_opt_lower = options[correct_index].lower()
+        if exp_lower == q_lower or exp_lower == correct_opt_lower or len(explanation) < 15:
+            print(f"  [QUIZ VALIDATION FAILED] question {i} explanation is too short or restates the question/answer")
+            return False
+            
+    return True
+
 @app.post("/api/generate-topic-content")
 async def generate_topic_content(request: TopicContentRequest):
     topic_id = request.topicId
@@ -763,6 +847,7 @@ async def generate_topic_content(request: TopicContentRequest):
 
             # --- STAGE 5: MNEMONICS & COMPARISON TABLES ---
             yield f"data: {json.dumps({'type': 'progress', 'subtopic': 'Checking for mnemonics...', 'current': total, 'total': total})}\n\n"
+            yield f"data: {json.dumps({'type': 'progress', 'subtopic': 'Generating knowledge checks...', 'current': total, 'total': total})}\n\n"
 
             async def _proc_mnemonic(sec):
                 prompt = (
@@ -809,7 +894,55 @@ async def generate_topic_content(request: TopicContentRequest):
                         print(f"  [MNEMONIC ERROR] {sec.get('subtopicTitle')} => {ex}")
                         sec["mnemonic"] = {"mnemonic_applicable": False}
 
-            await asyncio.gather(*(_proc_mnemonic(sec) for sec in sections))
+            async def _proc_quiz(sec):
+                prompt = (
+                    f"You are an expert educator creating formative assessment questions.\n"
+                    f"Subtopic Title: {sec.get('subtopicTitle')}\n"
+                    f"Explanation:\n{sec.get('explanation')}\n"
+                    f"Key Terms:\n{json.dumps(sec.get('keyTerms', []))}\n"
+                    f"Complexity Level: {complexity}\n\n"
+                    f"Task:\n"
+                    f"1. Generate 3 to 5 multiple-choice questions that test deep, conceptual understanding of this subtopic's content.\n"
+                    f"2. Ensure questions are not trivia or simple dictionary matches. They must require reading and processing the provided explanation text.\n"
+                    f"3. Mix the following question types:\n"
+                    f"   - Direct recall/concept definition\n"
+                    f"   - Scenario-based/application (testing how concepts apply to situations or what happens when variables change)\n"
+                    f"   - At least one question testing a common misconception/trap related to this subtopic (e.g. key errors, false assumptions).\n"
+                    f"4. Set `quiz_applicable` to true. If this section is pure introductory context/setup with nothing substantive to test, set `quiz_applicable` to false.\n"
+                    f"5. For each question, provide exactly 4 unique choices, a single correct_index (0 to 3), and a thorough explanation explaining why the correct choice is correct and why the distractors are wrong/represent common errors.\n"
+                    f"6. CRITICAL: In the explanation field, refer to options using uppercase letters (e.g. 'Option A', 'Option B', 'Option C', 'Option D') or quote/paraphrase the option text. NEVER reference options by 0-based indices or numbers (do not use 'Option 0', 'Option 1', 'Option 2', or 'Option 3').\n\n"
+                    f"Output strictly as a JSON object matching the requested schema."
+                )
+                for attempt in range(2):
+                    try:
+                        def _call():
+                            response = client.models.generate_content(
+                                model=GEMINI_MODEL,
+                                contents=prompt,
+                                config=types.GenerateContentConfig(
+                                    response_mime_type="application/json",
+                                    response_schema=QuizResponse,
+                                    temperature=0.2 if attempt == 0 else 0.5,
+                                ),
+                            )
+                            return json.loads(_strip_markdown_fences(response.text))
+                        quiz_data = await loop.run_in_executor(None, lambda: _gemini_call_with_retry(_call))
+                        if _validate_quiz(quiz_data):
+                            sec["quiz"] = quiz_data
+                            break
+                        else:
+                            if attempt == 0:
+                                print(f"  [QUIZ RETRY] Quiz validation failed for '{sec.get('subtopicTitle')}', retrying once.")
+                                continue
+                            sec["quiz"] = quiz_data
+                    except Exception as ex:
+                        print(f"  [QUIZ ERROR] {sec.get('subtopicTitle')} => {ex}")
+                        sec["quiz"] = {"quiz_applicable": False}
+
+            await asyncio.gather(
+                *(_proc_mnemonic(sec) for sec in sections),
+                *(_proc_quiz(sec) for sec in sections)
+            )
             await asyncio.sleep(API_CALL_DELAY_S)
 
             yield f"data: {json.dumps({'type': 'progress', 'subtopic': 'Building comparison table...', 'current': total, 'total': total})}\n\n"
@@ -984,3 +1117,50 @@ async def generate_comparison_table(request: ComparisonRequest):
         return _validate_comparison_table(raw_ct, request.sections)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/generate-quiz")
+async def generate_quiz(request: QuizRequest):
+    prompt = (
+        f"You are an expert educator creating formative assessment questions.\n"
+        f"Subtopic Title: {request.subtopicTitle}\n"
+        f"Explanation:\n{request.explanation}\n"
+        f"Key Terms:\n{json.dumps(request.keyTerms)}\n"
+        f"Complexity Level: {request.complexityLevel}\n\n"
+        f"Task:\n"
+        f"1. Generate 3 to 5 multiple-choice questions that test deep, conceptual understanding of this subtopic's content.\n"
+        f"2. Ensure questions are not trivia or simple dictionary matches. They must require reading and processing the provided explanation text.\n"
+        f"3. Mix the following question types:\n"
+        f"   - Direct recall/concept definition\n"
+        f"   - Scenario-based/application (testing how concepts apply to situations or what happens when variables change)\n"
+        f"   - At least one question testing a common misconception/trap related to this subtopic (e.g. key errors, false assumptions).\n"
+        f"5. For each question, provide exactly 4 unique choices, a single correct_index (0 to 3), and a thorough explanation explaining why the correct choice is correct and why the distractors are wrong/represent common errors.\n"
+        f"6. CRITICAL: In the explanation field, refer to options using uppercase letters (e.g. 'Option A', 'Option B', 'Option C', 'Option D') or quote/paraphrase the option text. NEVER reference options by 0-based indices or numbers (do not use 'Option 0', 'Option 1', 'Option 2', or 'Option 3').\n\n"
+        f"Output strictly as a JSON object matching the requested schema."
+    )
+    last_exc = None
+    for attempt in range(2):
+        try:
+            def _call():
+                response = client.models.generate_content(
+                    model=GEMINI_MODEL,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=QuizResponse,
+                        temperature=0.2 if attempt == 0 else 0.5
+                    )
+                )
+                return json.loads(_strip_markdown_fences(response.text))
+            quiz_data = _gemini_call_with_retry(_call)
+            if _validate_quiz(quiz_data):
+                return quiz_data
+            else:
+                if attempt == 0:
+                    print(f"  [API QUIZ RETRY] Quiz validation failed, retrying once.")
+                    continue
+                return quiz_data
+        except Exception as e:
+            last_exc = e
+            continue
+    raise HTTPException(status_code=500, detail=str(last_exc))
