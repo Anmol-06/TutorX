@@ -330,6 +330,7 @@ class RevoiceRequest(BaseModel):
 
 class RevoiceLLMResponse(BaseModel):
     revoiced_explanation: str
+    exam_callout: str | None = Field(default=None, description="Strictly ONLY generated when learningStyle is 'Exam-focused'. Contains the key definitions, exam tips, or formulas that students should remember for exams. Keep this field null or empty for all other learning styles.")
 
 
 def _call_subtopic_llm(prompt: str) -> dict:
@@ -1177,11 +1178,64 @@ async def generate_quiz(request: QuizRequest):
     raise HTTPException(status_code=500, detail=str(last_exc))
 
 
+def _validate_revoiced_explanation(original: str, revoiced: str, learning_style: str) -> bool:
+    import difflib
+    
+    orig_paras = [p.strip() for p in original.split("\n\n") if p.strip()]
+    
+    # Split revoiced: try \n\n, then fallback to \n
+    revoiced_paras = [p.strip() for p in revoiced.split("\n\n") if p.strip()]
+    if len(revoiced_paras) <= 1:
+        revoiced_paras = [p.strip() for p in revoiced.split("\n") if p.strip()]
+    revoiced_paras = [p for p in revoiced_paras if p]
+
+    orig_words = len(original.split())
+    revoiced_words = len(revoiced.split())
+    ratio = revoiced_words / max(orig_words, 1)
+    
+    # 1. Programmatic length check: must be >= 70% of original
+    if ratio < 0.70:
+        print(f"  [REVOICE VALIDATION FAILED] Re-voiced explanation too short: {revoiced_words}/{orig_words} words (ratio: {ratio:.2f} < 0.70)")
+        return False
+
+    # 2. Paragraph count check
+    if len(revoiced_paras) != len(orig_paras):
+        print(f"  [REVOICE VALIDATION FAILED] Paragraph count mismatch: revoiced has {len(revoiced_paras)} vs original {len(orig_paras)}")
+        return False
+
+    # 3. Style cross-contamination check
+    if learning_style != "Exam-focused":
+        revoiced_lower = revoiced.lower()
+        if "remember for exams" in revoiced_lower or "exam-focused" in revoiced_lower or "exam board" in revoiced_lower or "remember for the exam" in revoiced_lower:
+            print(f"  [REVOICE VALIDATION FAILED] Style cross-contamination: 'Remember for exams' leaked into {learning_style}")
+            return False
+
+    # 4. Verbatim check per paragraph (matching corresponding paragraphs)
+    for i, (rp, op) in enumerate(zip(revoiced_paras, orig_paras)):
+        # Ignore raw equation / short formula blocks
+        words = rp.split()
+        if len(words) <= 5 or not any(c.isalpha() for c in rp):
+            continue
+        if "->" in rp or "=" in rp or "→" in rp:
+            alphabetic_chars = sum(1 for c in rp if c.isalpha())
+            if alphabetic_chars / len(rp) < 0.40:
+                continue
+
+        sim = difflib.SequenceMatcher(None, op, rp).ratio()
+        if sim > 0.90:
+            print(f"  [REVOICE VALIDATION FAILED] Revoiced paragraph {i+1} is too similar to original (ratio: {sim:.2f}):")
+            print(f"    Original: {op[:80]}...")
+            print(f"    Revoiced: {rp[:80]}...")
+            return False
+
+    return True
+
+
 @app.post("/api/revoice-section")
 async def revoice_section(request: RevoiceRequest):
     # 1. Standard textbook is an optimization: return immediately
     if request.learningStyle == "Standard textbook":
-        return {"revoiced_explanation": request.explanation}
+        return {"revoiced_explanation": request.explanation, "exam_callout": None}
 
     # 2. Check Cache
     cache_file = f"cache/{request.topicId}_{request.complexityLevel}.json"
@@ -1195,72 +1249,139 @@ async def revoice_section(request: RevoiceRequest):
                     revoiced_dict = section.get("revoiced", {})
                     if request.learningStyle in revoiced_dict:
                         print(f"  [REVOICE CACHE HIT] {request.subtopicTitle} -> {request.learningStyle}")
-                        return {"revoiced_explanation": revoiced_dict[request.learningStyle]}
+                        cached_val = revoiced_dict[request.learningStyle]
+                        if isinstance(cached_val, dict):
+                            return cached_val
+                        return {"revoiced_explanation": cached_val, "exam_callout": None}
         except Exception as e:
             print(f"  [REVOICE CACHE READ ERROR] {e}")
 
-    # 3. Call LLM to re-voice
-    prompt = (
-        f"You are a pedagogical tone-translation expert. Your job is to rewrite the delivery style of an educational explanation "
-        f"WITHOUT altering the underlying factual content, scientific terms introduced, depth, or meaning.\n\n"
-        f"Underlying factual content to rewrite:\n{request.explanation}\n\n"
-        f"Target delivery style: {request.learningStyle}\n"
-        f"Student's grade / complexity level: {request.complexityLevel}\n\n"
-        f"Style Rules:\n"
-        f"- Gen Z Slang: Use a conversational, high-energy tone with current Gen Z slang (e.g. 'no cap', 'fr fr', 'slay', 'lowkey', 'vibing'). "
-        f"Keep the science 100% accurate. Technical terms must remain in the explanation but be explained with casual/slang phrasing.\n"
-        f"- Explain Like I'm 5: Simplify vocabulary and sentence structure. Use vivid, relatable everyday analogies. "
-        f"IMPORTANT: You must NOT remove or water down the actual scientific concepts or depth expected for the '{request.complexityLevel}' complexity. "
-        f"Instead, use extra scaffolding and clearer analogies to make the same concepts accessible.\n"
-        f"- Exam-focused: Emphasize precise exam-board terminology. Remove conversational asides. "
-        f"Include a short, clearly separated block 'Remember for exams:' highlighting key definitions or common pitfalls.\n\n"
-        f"Output strictly as a JSON object matching this schema: {{ \"revoiced_explanation\": \"...\" }}"
-    )
+    # Build targeted prompt style instructions
+    style_instructions = ""
+    if request.learningStyle == "Gen Z Slang":
+        style_instructions = (
+            "- Use a highly conversational, high-energy tone with current Gen Z slang (e.g., 'no cap', 'fr fr', 'slay', 'lowkey', 'vibing', 'main character energy').\n"
+            "- Keep the science 100% accurate. All technical terms introduced in the original must remain, but should be framed/explained in this casual slang voice.\n"
+            "- Strictly avoid any formal exam callouts, academic bullet summaries, or test-focused blocks. Keep it completely in character."
+        )
+    elif request.learningStyle == "Explain Like I'm 5":
+        style_instructions = (
+            "- Use simpler vocabulary, shorter sentences, and vivid, relatable everyday analogies (e.g., comparing cellular processes to everyday household items or toys).\n"
+            "- IMPORTANT: You must NOT remove, water down, or simplify the actual scientific concepts or depth present in the original. Use extra scaffolding and clearer analogies to explain the same concepts at the expected complexity level.\n"
+            "- Strictly avoid any formal exam callouts, academic bullet summaries, or test-focused blocks."
+        )
+    elif request.learningStyle == "Exam-focused":
+        style_instructions = (
+            "- Emphasize precise exam-board terminology and phrasing likely to appear in official mark schemes.\n"
+            "- Trim conversational asides and filler words to keep the explanation dense and focused on key definitions and marks.\n"
+            "- Extract key takeaways, definitions, formulas, or common pitfalls into the separate 'exam_callout' field of the JSON output.\n"
+            "- Do NOT include this 'Remember for exams' block inline within the main 'revoiced_explanation' text. Keep it completely separate."
+        )
 
-    try:
-        def _call():
-            response = client.models.generate_content(
-                model=GEMINI_MODEL,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=RevoiceLLMResponse,
-                    temperature=0.3,
-                )
-            )
-            return json.loads(_strip_markdown_fences(response.text))
+    # 3. Call LLM to re-voice (with up to 3 retry attempts for validation)
+    last_exc = Exception("Failed to generate valid revoiced explanation")
+    temperatures = [0.3, 0.5, 0.7]
+    
+    for attempt, temp in enumerate(temperatures):
+        # We construct the prompt dynamically, reinforcing the target style and constraint rules
+        prompt = (
+            f"You are a pedagogical tone-translation expert. Your job is to rewrite the delivery style of an educational explanation "
+            f"WITHOUT altering the underlying factual content, scientific terms introduced, depth, structure, or length.\n\n"
+            f"Underlying factual content to rewrite:\n{request.explanation}\n\n"
+            f"Target delivery style: {request.learningStyle}\n"
+            f"Student's grade / complexity level: {request.complexityLevel}\n\n"
+            f"Style Rules for '{request.learningStyle}':\n{style_instructions}\n\n"
+            f"Constraint Rules:\n"
+            f"1. Your output must cover EVERY distinct point, fact, and paragraph-worth of content present in the original explanation.\n"
+            f"2. Do NOT merge, summarize, or compress multiple original paragraphs into one. If the original has 3 paragraphs, your output MUST also have exactly 3 paragraphs covering the same sub-points, in the exact same order.\n"
+            f"3. You MUST separate the paragraphs in your 'revoiced_explanation' with exactly two newline characters (\\n\\n) so they render as distinct paragraphs.\n"
+            f"4. Do NOT add new facts or omit existing ones.\n"
+            f"5. Even technical or equation-containing paragraphs must be re-voiced in tone and phrasing. You must keep the equations or formulas themselves exactly as-is (e.g., '6CO2 + 6H2O + light energy -> C6H12O6 + 6O2' must remain unchanged), but the surrounding sentences explaining the equation must be completely rewritten in the requested style's voice. Do not copy sentences verbatim from the original.\n"
+            f"6. The word count of your 'revoiced_explanation' must be within roughly 20% of the original's word count. Do not produce a drastically shorter output.\n"
+            f"7. For styles other than 'Exam-focused', the 'exam_callout' field must be null or empty.\n\n"
+            f"Output strictly as a JSON object matching this schema: {{ \"revoiced_explanation\": \"...\", \"exam_callout\": \"...\" }}"
+        )
         
-        loop = asyncio.get_running_loop()
-        res = await loop.run_in_executor(None, lambda: _gemini_call_with_retry(_call))
-        revoiced_explanation = res.get("revoiced_explanation", "")
-
-        if not revoiced_explanation:
-            raise Exception("Empty revoiced explanation returned from LLM")
+        try:
+            def _call():
+                response = client.models.generate_content(
+                    model=GEMINI_MODEL,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=RevoiceLLMResponse,
+                        temperature=temp,
+                    )
+                )
+                return json.loads(_strip_markdown_fences(response.text))
             
-        # 4. Write back to Cache
-        if os.path.exists(cache_file):
-            try:
-                with open(cache_file, "r") as f:
-                    cache_data = json.load(f)
-                
-                updated = False
-                for section in cache_data.get("sections", []):
-                    if section.get("subtopicTitle") == request.subtopicTitle:
-                        if "revoiced" not in section:
-                            section["revoiced"] = {}
-                        section["revoiced"][request.learningStyle] = revoiced_explanation
-                        updated = True
-                        break
-                
-                if updated:
-                    with open(cache_file, "w") as f:
-                        json.dump(cache_data, f)
-                    print(f"  [REVOICE CACHE SAVED] {request.subtopicTitle} -> {request.learningStyle}")
-            except Exception as e:
-                print(f"  [REVOICE CACHE WRITE ERROR] {e}")
+            loop = asyncio.get_running_loop()
+            res = await loop.run_in_executor(None, lambda: _gemini_call_with_retry(_call))
+            revoiced_explanation = res.get("revoiced_explanation", "").strip()
+            exam_callout = res.get("exam_callout", None)
+            if exam_callout:
+                exam_callout = exam_callout.strip()
 
-        return {"revoiced_explanation": revoiced_explanation}
+            if not revoiced_explanation:
+                raise Exception("Empty revoiced explanation returned from LLM")
+                
+            # Run our validation helper
+            if _validate_revoiced_explanation(request.explanation, revoiced_explanation, request.learningStyle):
+                # Validation passed! Normalize paragraph breaks to double newlines \n\n
+                revoiced_paras = [p.strip() for p in revoiced_explanation.split("\n\n") if p.strip()]
+                if len(revoiced_paras) <= 1:
+                    revoiced_paras = [p.strip() for p in revoiced_explanation.split("\n") if p.strip()]
+                revoiced_explanation = "\n\n".join([p for p in revoiced_paras if p])
 
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+                # 4. Write back to Cache
+                if os.path.exists(cache_file):
+                    try:
+                        with open(cache_file, "r") as f:
+                            cache_data = json.load(f)
+                        
+                        updated = False
+                        for section in cache_data.get("sections", []):
+                            if section.get("subtopicTitle") == request.subtopicTitle:
+                                if "revoiced" not in section:
+                                    section["revoiced"] = {}
+                                
+                                if request.learningStyle == "Exam-focused":
+                                    section["revoiced"][request.learningStyle] = {
+                                        "revoiced_explanation": revoiced_explanation,
+                                        "exam_callout": exam_callout
+                                    }
+                                else:
+                                    section["revoiced"][request.learningStyle] = revoiced_explanation
+                                updated = True
+                                break
+                        
+                        if updated:
+                            with open(cache_file, "w") as f:
+                                json.dump(cache_data, f)
+                            print(f"  [REVOICE CACHE SAVED] {request.subtopicTitle} -> {request.learningStyle}")
+                    except Exception as e:
+                        print(f"  [REVOICE CACHE WRITE ERROR] {e}")
+
+                if request.learningStyle == "Exam-focused":
+                    return {
+                        "revoiced_explanation": revoiced_explanation,
+                        "exam_callout": exam_callout
+                    }
+                else:
+                    return {
+                        "revoiced_explanation": revoiced_explanation,
+                        "exam_callout": None
+                    }
+            else:
+                last_exc = Exception(f"Validation failed on attempt {attempt + 1}")
+                print(f"  [REVOICE RETRY] Attempt {attempt + 1} failed validation. Retrying...")
+                continue
+
+        except Exception as e:
+            last_exc = e
+            print(f"  [REVOICE EXCEPTION] Attempt {attempt + 1} failed: {e}")
+            continue
+
+    raise HTTPException(status_code=500, detail=f"Revoiced explanation failed validation: {str(last_exc)}")
+
 

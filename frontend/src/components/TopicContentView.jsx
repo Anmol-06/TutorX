@@ -5,7 +5,7 @@ import rehypeKatex from 'rehype-katex';
 import katex from 'katex';
 import mermaid from 'mermaid';
 import 'katex/dist/katex.min.css';
-import { BookOpen, Key, Sigma, Volume2, VolumeX, Image as ImageIcon, GitFork, Lightbulb, HelpCircle, ChevronDown, ChevronUp, CheckCircle, XCircle, RefreshCw } from 'lucide-react';
+import { BookOpen, Key, Sigma, Volume2, VolumeX, Image as ImageIcon, GitFork, Lightbulb, HelpCircle, ChevronDown, ChevronUp, CheckCircle, XCircle, RefreshCw, Target } from 'lucide-react';
 
 /**
  * Fixes literal two-character "\n" sequences that sometimes survive JSON
@@ -317,11 +317,22 @@ export default function TopicContentView({
 
             {sections.map((section, idx) => {
                 const isActiveRevoicing = revoicingStatus[section.subtopicTitle] === 'loading';
-                const activeExplanation = activeStyle === 'Standard textbook'
+                const cachedOrOriginalVal = activeStyle === 'Standard textbook'
                     ? section.explanation
                     : (revoicedCache[section.subtopicTitle]?.[activeStyle] ||
                        section.revoiced?.[activeStyle] ||
                        section.explanation);
+
+                let activeExplanation = '';
+                let activeExamCallout = null;
+
+                if (typeof cachedOrOriginalVal === 'object' && cachedOrOriginalVal !== null) {
+                    activeExplanation = cachedOrOriginalVal.revoiced_explanation || '';
+                    activeExamCallout = cachedOrOriginalVal.exam_callout || null;
+                } else {
+                    activeExplanation = cachedOrOriginalVal;
+                    activeExamCallout = null;
+                }
 
                 return (
                     <section key={idx} className="glass-panel p-6 sm:p-8 rounded-2xl border border-slate-700/50 space-y-6">
@@ -362,12 +373,26 @@ export default function TopicContentView({
                             {isActiveRevoicing ? (
                                 <ShimmerLoader />
                             ) : (
-                                <ReactMarkdown
-                                    remarkPlugins={[remarkMath]}
-                                    rehypePlugins={[rehypeKatex]}
-                                >
-                                    {normalizeExplanationText(activeExplanation)}
-                                </ReactMarkdown>
+                                <>
+                                    <ReactMarkdown
+                                        remarkPlugins={[remarkMath]}
+                                        rehypePlugins={[rehypeKatex]}
+                                    >
+                                        {normalizeExplanationText(activeExplanation)}
+                                    </ReactMarkdown>
+
+                                    {activeStyle === 'Exam-focused' && activeExamCallout && (
+                                        <div className="not-prose mt-6 bg-blue-500/5 border border-blue-500/30 rounded-xl overflow-hidden shadow-lg shadow-blue-900/10">
+                                            <div className="bg-blue-500/10 px-4 py-2.5 border-b border-blue-500/30 flex items-center gap-2 text-sm font-semibold text-blue-300">
+                                                <Target className="w-5.5 h-5.5 text-blue-400" />
+                                                <span>Remember for Exams</span>
+                                            </div>
+                                            <div className="p-5 text-sm text-slate-300 leading-relaxed font-sans">
+                                                {activeExamCallout}
+                                            </div>
+                                        </div>
+                                    )}
+                                </>
                             )}
                         </div>
 

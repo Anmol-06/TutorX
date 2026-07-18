@@ -395,7 +395,9 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
                     ...prev,
                     [title]: {
                         ...(prev[title] || {}),
-                        [style]: data.revoiced_explanation
+                        [style]: style === 'Exam-focused'
+                            ? { revoiced_explanation: data.revoiced_explanation, exam_callout: data.exam_callout }
+                            : data.revoiced_explanation
                     }
                 }));
                 setRevoicingStatus(prev => ({ ...prev, [title]: 'idle' }));
