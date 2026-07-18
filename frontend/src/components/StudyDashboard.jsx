@@ -14,6 +14,9 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
     // contentCache: { [topicId]: { sections: [], status: 'generating'|'complete'|'error', progress: {current, total, subtopic} } }
     const [contentCache, setContentCache] = useState({});
 
+    // TTS state: track which section title is currently being spoken
+    const [speakingSection, setSpeakingSection] = useState(null); // subtopicTitle string or null
+
     // AbortController ref kept only for the manual Retry button path
     const abortControllerRef = useRef(null);
 
@@ -198,12 +201,75 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
         }
     };
 
-    const handleSpeak = (text) => {
+    /** Strip Markdown/LaTeX syntax so TTS reads clean prose, not symbols. */
+    const stripMarkdownForTTS = (text) => {
+        if (!text) return '';
+        return text
+            // Block math $$...$$
+            .replace(/\$\$[\s\S]*?\$\$/g, ' math expression ')
+            // Inline math $...$
+            .replace(/\$[^$\n]+?\$/g, ' math expression ')
+            // Fenced code blocks
+            .replace(/```[\s\S]*?```/g, ' code block ')
+            // Inline code
+            .replace(/`[^`]+`/g, (m) => m.replace(/`/g, ''))
+            // Headings (##, ###, etc.)
+            .replace(/^#{1,6}\s+/gm, '')
+            // Bold **text** or __text__
+            .replace(/\*\*([^*]+)\*\*/g, '$1')
+            .replace(/__([^_]+)__/g, '$1')
+            // Italic *text* or _text_
+            .replace(/\*([^*]+)\*/g, '$1')
+            .replace(/_([^_]+)_/g, '$1')
+            // Markdown links [label](url)
+            .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+            // Blockquotes
+            .replace(/^>\s*/gm, '')
+            // Horizontal rules
+            .replace(/^[-*_]{3,}$/gm, '')
+            // Bullet list markers
+            .replace(/^[\s]*[-*+]\s+/gm, '')
+            // Numbered list markers
+            .replace(/^[\s]*\d+\.\s+/gm, '')
+            // Collapse excessive whitespace
+            .replace(/\n{3,}/g, '\n\n')
+            .trim();
+    };
+
+    /**
+     * handleSpeak(text, sectionTitle)
+     * - If already speaking this section: cancel (toggle off).
+     * - Otherwise: cancel any current speech, wait for voices if needed, then speak.
+     */
+    const handleSpeak = (text, sectionTitle) => {
+        console.log("[TTS] handleSpeak invoked for section:", sectionTitle);
+
+        // Toggle off if already speaking this section
+        if (speakingSection === sectionTitle && window.speechSynthesis.speaking) {
+            console.log("[TTS] Section already speaking. Cancelling speech.");
+            window.speechSynthesis.cancel();
+            setSpeakingSection(null);
+            return;
+        }
+
+        // Set visual state immediately on click so icon swaps and highlights right away
+        setSpeakingSection(sectionTitle);
+
+        console.log("[TTS] Cancelling any ongoing speech.");
         window.speechSynthesis.cancel();
-        const cleanText = text.replace(/[*#]/g, '');
-        const utterance = new SpeechSynthesisUtterance(cleanText);
         
-        if (profile.learningStyle === "Strict Academic") {
+        const cleanText = stripMarkdownForTTS(text);
+        if (!cleanText) {
+            console.log("[TTS] No clean text extracted. Aborting.");
+            setSpeakingSection(null);
+            return;
+        }
+
+        console.log("[TTS] Creating SpeechSynthesisUtterance with text length:", cleanText.length);
+        const utterance = new SpeechSynthesisUtterance(cleanText);
+
+        // Apply learning-style voice tuning
+        if (profile.learningStyle === 'Strict Academic') {
             utterance.pitch = 0.8; utterance.rate = 0.9;
         } else if (profile.learningStyle === "Gen Z Slang") {
             utterance.rate = 1.1; utterance.pitch = 1.1;
@@ -211,7 +277,75 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
             utterance.pitch = 1.3; utterance.rate = 0.95;
         }
 
-        window.speechSynthesis.speak(utterance);
+        utterance.onstart = () => {
+            console.log("[TTS] SpeechUtterance event: onstart fired for:", sectionTitle);
+            setSpeakingSection(sectionTitle);
+        };
+        utterance.onend = () => {
+            console.log("[TTS] SpeechUtterance event: onend fired for:", sectionTitle);
+            setSpeakingSection(null);
+        };
+        utterance.onerror = (e) => {
+            console.error("[TTS] SpeechUtterance event: onerror fired with error:", e.error, e);
+            setSpeakingSection(null);
+            // Ignore cancelled/interrupted errors which occur naturally when toggling off
+            if (e.error && e.error !== 'interrupted' && e.error !== 'cancelled') {
+                alert("Text-to-speech voices are not available on this system.");
+            }
+        };
+
+        const doSpeak = () => {
+            const voices = window.speechSynthesis.getVoices();
+            console.log("[TTS] Available voices count inside doSpeak:", voices.length);
+            if (voices.length > 0) {
+                const preferred = voices.find(v => v.lang.startsWith('en') && v.localService)
+                    || voices.find(v => v.lang.startsWith('en'))
+                    || voices[0];
+                utterance.voice = preferred;
+                console.log("[TTS] Selected voice:", preferred.name, preferred.lang);
+            } else {
+                console.warn("[TTS] No voices found. Attempting to speak with browser default voice.");
+            }
+
+            console.log("[TTS] Calling window.speechSynthesis.speak()...");
+            window.speechSynthesis.speak(utterance);
+            console.log("[TTS] window.speechSynthesis.speak() call finished executing.");
+        };
+
+        // If voices are already loaded, speak immediately; otherwise wait for the
+        // voiceschanged event (Chromium loads voices asynchronously on first call),
+        // with a 2-second timeout fallback.
+        const voices = window.speechSynthesis.getVoices();
+        console.log("[TTS] Initial voices check: count is", voices.length);
+        if (voices.length > 0) {
+            doSpeak();
+        } else {
+            console.log("[TTS] Voices list is empty. Registering voiceschanged listener with a 2-second fallback timeout.");
+            let resolved = false;
+
+            const timeoutId = setTimeout(() => {
+                if (!resolved) {
+                    resolved = true;
+                    window.speechSynthesis.removeEventListener('voiceschanged', onVoicesChanged);
+                    console.log("[TTS] Timeout (2s) reached without voiceschanged firing. Proceeding to doSpeak anyway.");
+                    doSpeak();
+                }
+            }, 2000);
+
+            const onVoicesChanged = () => {
+                if (!resolved) {
+                    resolved = true;
+                    clearTimeout(timeoutId);
+                    window.speechSynthesis.removeEventListener('voiceschanged', onVoicesChanged);
+                    console.log("[TTS] voiceschanged event received. Proceeding to doSpeak.");
+                    doSpeak();
+                }
+            };
+
+            window.speechSynthesis.addEventListener('voiceschanged', onVoicesChanged);
+            // Trigger voice loading (some browsers require calling getVoices() to prompt initialization)
+            window.speechSynthesis.getVoices();
+        }
     };
 
     const currentTopicData = contentCache[selectedTopicId] || { status: 'pending', sections: [] };
@@ -294,6 +428,7 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
                     sections={currentTopicData.sections} 
                     topicTitle={currentTopicObj?.topicTitle}
                     onSpeak={handleSpeak}
+                    speakingSection={speakingSection}
                     comparisonTable={currentTopicData.comparison_table}
                 />
 

@@ -5,7 +5,7 @@ import rehypeKatex from 'rehype-katex';
 import katex from 'katex';
 import mermaid from 'mermaid';
 import 'katex/dist/katex.min.css';
-import { BookOpen, Key, Sigma, Volume2, Image as ImageIcon, GitFork, Lightbulb, HelpCircle, ChevronDown, ChevronUp, CheckCircle, XCircle, RefreshCw } from 'lucide-react';
+import { BookOpen, Key, Sigma, Volume2, VolumeX, Image as ImageIcon, GitFork, Lightbulb, HelpCircle, ChevronDown, ChevronUp, CheckCircle, XCircle, RefreshCw } from 'lucide-react';
 
 /**
  * Fixes literal two-character "\n" sequences that sometimes survive JSON
@@ -260,7 +260,7 @@ function SafeEquation({ formula }) {
     }
 }
 
-export default function TopicContentView({ sections, topicTitle, onSpeak, comparisonTable }) {
+export default function TopicContentView({ sections, topicTitle, onSpeak, speakingSection, comparisonTable }) {
     if (!sections || sections.length === 0) return null;
 
     return (
@@ -279,11 +279,18 @@ export default function TopicContentView({ sections, topicTitle, onSpeak, compar
                         </h2>
                         {onSpeak && (
                             <button
-                                onClick={() => onSpeak(section.explanation)}
-                                className="p-2 text-slate-400 hover:text-brand-400 hover:bg-slate-800 rounded-lg transition-colors"
-                                title="Read aloud"
+                                onClick={() => onSpeak(section.explanation, section.subtopicTitle)}
+                                className={`p-2 rounded-lg transition-colors ${
+                                    speakingSection === section.subtopicTitle
+                                        ? 'text-brand-400 bg-brand-400/10'
+                                        : 'text-slate-400 hover:text-brand-400 hover:bg-slate-800'
+                                }`}
+                                title={speakingSection === section.subtopicTitle ? 'Stop reading' : 'Read aloud'}
                             >
-                                <Volume2 className="w-5 h-5" />
+                                {speakingSection === section.subtopicTitle
+                                    ? <VolumeX className="w-5 h-5" />
+                                    : <Volume2 className="w-5 h-5" />
+                                }
                             </button>
                         )}
                     </div>
