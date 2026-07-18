@@ -5,7 +5,7 @@ import rehypeKatex from 'rehype-katex';
 import katex from 'katex';
 import mermaid from 'mermaid';
 import 'katex/dist/katex.min.css';
-import { BookOpen, Key, Sigma, Volume2, Image as ImageIcon, GitFork } from 'lucide-react';
+import { BookOpen, Key, Sigma, Volume2, Image as ImageIcon, GitFork, Lightbulb } from 'lucide-react';
 
 /**
  * Fixes literal two-character "\n" sequences that sometimes survive JSON
@@ -103,7 +103,7 @@ function SafeEquation({ formula }) {
     }
 }
 
-export default function TopicContentView({ sections, topicTitle, onSpeak }) {
+export default function TopicContentView({ sections, topicTitle, onSpeak, comparisonTable }) {
     if (!sections || sections.length === 0) return null;
 
     return (
@@ -212,6 +212,31 @@ export default function TopicContentView({ sections, topicTitle, onSpeak }) {
                         </div>
                     )}
 
+                    {/* Memory Aid */}
+                    {section.mnemonic && section.mnemonic.mnemonic_applicable && (
+                        <div className="mt-8 bg-amber-500/5 border border-amber-500/30 rounded-xl overflow-hidden shadow-lg shadow-amber-900/10">
+                            <div className="bg-amber-500/10 px-4 py-2.5 border-b border-amber-500/30 flex items-center justify-between text-sm font-semibold text-amber-300">
+                                <div className="flex items-center gap-2">
+                                    <Lightbulb className="w-5 h-5 text-amber-400 fill-amber-400/20" />
+                                    <span>Memory Aid</span>
+                                </div>
+                                <span className="text-xs px-2 py-0.5 bg-amber-500/20 border border-amber-500/40 rounded-full capitalize text-amber-200">
+                                    {section.mnemonic.mnemonic_type}
+                                </span>
+                            </div>
+                            <div className="p-5 space-y-3">
+                                <div className="text-lg font-bold text-amber-100 font-serif leading-relaxed">
+                                    {section.mnemonic.mnemonic}
+                                </div>
+                                {section.mnemonic.explanation && (
+                                    <div className="text-sm text-slate-350 bg-slate-950/40 p-3 rounded-lg border border-slate-800/80 leading-relaxed">
+                                        {section.mnemonic.explanation}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    )}
+
                     {/*
                      * EQUATIONS — completely separate pipeline via SafeEquation.
                      * formula_latex strings are passed raw to KaTeX. This block is
@@ -239,6 +264,40 @@ export default function TopicContentView({ sections, topicTitle, onSpeak }) {
                     )}
                 </section>
             ))}
+
+            {/* Comparison/Difference Table */}
+            {comparisonTable && comparisonTable.comparison_applicable && comparisonTable.compared_items && comparisonTable.compared_items.length >= 2 && (
+                <div className="glass-panel p-6 sm:p-8 rounded-2xl border border-slate-700/50 space-y-6 mt-12 shadow-xl shadow-brand-900/5">
+                    <header className="border-b border-slate-850 pb-4">
+                        <h2 className="text-2xl font-semibold text-white flex items-center gap-2">
+                            <GitFork className="text-brand-400 w-6 h-6 rotate-90" />
+                            Comparison Table: {comparisonTable.compared_items[0]} vs {comparisonTable.compared_items[1]}
+                        </h2>
+                        <p className="text-sm text-slate-400 mt-1">Structured comparison based on the syllabus contents.</p>
+                    </header>
+
+                    <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/20">
+                        <table className="min-w-full divide-y divide-slate-800 text-left">
+                            <thead className="bg-slate-900/65 text-slate-300 text-xs font-semibold uppercase tracking-wider">
+                                <tr>
+                                    <th scope="col" className="px-6 py-4 font-semibold text-slate-200">Comparison Dimension</th>
+                                    <th scope="col" className="px-6 py-4 font-semibold text-brand-300">{comparisonTable.compared_items[0]}</th>
+                                    <th scope="col" className="px-6 py-4 font-semibold text-blue-300">{comparisonTable.compared_items[1]}</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-800/60 bg-transparent text-sm">
+                                {comparisonTable.dimensions && comparisonTable.dimensions.map((dim, dIdx) => (
+                                    <tr key={dIdx} className="hover:bg-slate-800/10 transition-colors">
+                                        <td className="px-6 py-4 font-medium text-white bg-slate-900/10">{dim.aspect}</td>
+                                        <td className="px-6 py-4 text-slate-300 leading-relaxed">{dim.item_1}</td>
+                                        <td className="px-6 py-4 text-slate-300 leading-relaxed">{dim.item_2}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

@@ -167,6 +167,7 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
                                             [topicId]: {
                                                 status: 'complete',
                                                 sections: data.sections,
+                                                comparison_table: data.comparison_table,
                                                 progress: null
                                             }
                                         };
@@ -293,6 +294,7 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
                     sections={currentTopicData.sections} 
                     topicTitle={currentTopicObj?.topicTitle}
                     onSpeak={handleSpeak}
+                    comparisonTable={currentTopicData.comparison_table}
                 />
 
                 {/* Loading State for active generation */}

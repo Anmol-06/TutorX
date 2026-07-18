@@ -37,6 +37,42 @@ WIKIMEDIA_UA = "TutorX/1.0 (https://github.com/Anmol-06/TutorX; educational plat
 # well within per-minute rate limits (avoids burst-triggering RPM limits).
 API_CALL_DELAY_S = 3.0
 
+# Maximum retries for Gemini API calls that hit 429 RESOURCE_EXHAUSTED.
+MAX_GEMINI_RETRIES = 3
+
+def _gemini_call_with_retry(call_fn, *args, **kwargs):
+    """
+    Synchronous wrapper for any Gemini API call.
+    On 429 RESOURCE_EXHAUSTED, parses the retryDelay from the error body
+    and sleeps before retrying (up to MAX_GEMINI_RETRIES times).
+    On any other exception, raises immediately after MAX_GEMINI_RETRIES attempts.
+
+    Applies to ALL Gemini calls in the pipeline: text gen, classification,
+    diagram gen, and vision scoring — so the same backoff handles every path.
+    """
+    import time
+    last_exc = None
+    for attempt in range(MAX_GEMINI_RETRIES + 1):
+        try:
+            return call_fn(*args, **kwargs)
+        except Exception as e:
+            last_exc = e
+            err_str = str(e)
+            if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                # Parse retryDelay from the error message (e.g. 'retryDelay: \'27s\'').
+                # Fall back to an exponential backoff if not parseable.
+                import re as _re
+                match = _re.search(r"retry(?:Delay|_delay)[^\d]*(\d+(?:\.\d+)?)", err_str, _re.IGNORECASE)
+                delay = float(match.group(1)) if match else (30 * (2 ** attempt))
+                delay = min(delay + 2, 120)  # add 2s buffer, cap at 2 min
+                print(f"  [RATE LIMIT] 429 on attempt {attempt+1}/{MAX_GEMINI_RETRIES+1} — sleeping {delay:.1f}s before retry")
+                if attempt < MAX_GEMINI_RETRIES:
+                    time.sleep(delay)
+                    continue
+            # Non-429 error or retries exhausted — bubble up
+            raise last_exc
+    raise last_exc
+
 # ---------------------------------------------------------------------------
 # Shared request models
 # ---------------------------------------------------------------------------
@@ -157,33 +193,26 @@ def _strip_markdown_fences(text: str) -> str:
 
 def _call_decompose_llm(prompt: str) -> dict:
     """
-    Call Gemini for syllabus decomposition with one retry on parse failure.
+    Call Gemini for syllabus decomposition with retry-with-backoff on 429.
     Uses Pydantic response_schema to enforce strict JSON output.
     """
-    last_error = None
-    for attempt in range(2):
-        try:
-            response = client.models.generate_content(
-                model=GEMINI_MODEL,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=SyllabusTreeResponse,
-                    temperature=0.1,
-                ),
-            )
-            raw = response.text
-            cleaned = _strip_markdown_fences(raw)
-            parsed = json.loads(cleaned)
-            # Basic structural validation
-            if "units" not in parsed or not isinstance(parsed["units"], list):
-                raise ValueError("Response missing 'units' array")
-            return parsed
-        except Exception as e:
-            last_error = e
-            if attempt == 0:
-                continue
-    raise last_error
+    def _do_call():
+        response = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=SyllabusTreeResponse,
+                temperature=0.1,
+            ),
+        )
+        raw = response.text
+        cleaned = _strip_markdown_fences(raw)
+        parsed = json.loads(cleaned)
+        if "units" not in parsed or not isinstance(parsed["units"], list):
+            raise ValueError("Response missing 'units' array")
+        return parsed
+    return _gemini_call_with_retry(_do_call)
 
 
 @app.post("/api/decompose-syllabus")
@@ -241,6 +270,31 @@ class SubtopicLLMSchema(BaseModel):
 class MermaidDiagramResponse(BaseModel):
     mermaid_code: str = Field(description="ONLY valid Mermaid.js syntax (e.g. flowchart TD). No markdown fences or explanation.")
 
+class MnemonicResponse(BaseModel):
+    mnemonic_applicable: bool = Field(description="True if a mnemonic is highly applicable and helpful for memorizing lists/sequences in this subtopic, False otherwise.")
+    mnemonic: str = Field(description="The mnemonic itself (acronym, acrostic sentence, or rhyme) if applicable, else empty string.", default="")
+    mnemonic_type: str = Field(description="Must be 'acronym', 'acrostic', 'rhyme', or 'none'.", default="none")
+    explanation: str = Field(description="Explanation of how the mnemonic maps to the actual concepts if applicable, else empty string.", default="")
+
+class MnemonicRequest(BaseModel):
+    subtopicTitle: str
+    explanation: str
+    keyTerms: list[dict] = []
+
+class ComparisonDimension(BaseModel):
+    aspect: str = Field(description="The dimension or aspect of comparison (e.g. 'Number of Layers', 'Design Philosophy').")
+    item_1: str = Field(description="Details/value for the first compared item.")
+    item_2: str = Field(description="Details/value for the second compared item.")
+
+class ComparisonTableResponse(BaseModel):
+    comparison_applicable: bool = Field(description="True if there are genuinely comparable pairs/groups of concepts within the subtopics, False otherwise.")
+    compared_items: list[str] = Field(description="Names of the two main items being compared (exactly 2 elements), or empty list if not applicable.", default_factory=list)
+    dimensions: list[ComparisonDimension] = Field(description="4-6 meaningful comparison dimensions, or empty list if not applicable.", default_factory=list)
+
+class ComparisonRequest(BaseModel):
+    topicTitle: str
+    sections: list[dict]
+
 class TopicContentRequest(BaseModel):
     topicId: str
     topicTitle: str
@@ -252,28 +306,20 @@ class TopicContentRequest(BaseModel):
     unitTitle: str
 
 def _call_subtopic_llm(prompt: str) -> dict:
-    """Call Gemini for a single subtopic with one retry on parse failure.
+    """Call Gemini for a single subtopic with retry-with-backoff on 429.
     Uses SubtopicLLMSchema — the lean schema without visual fields."""
-    last_error = None
-    for attempt in range(2):
-        try:
-            response = client.models.generate_content(
-                model=GEMINI_MODEL,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=SubtopicLLMSchema,
-                    temperature=0.2,
-                ),
-            )
-            raw = response.text
-            cleaned = _strip_markdown_fences(raw)
-            return json.loads(cleaned)
-        except Exception as e:
-            last_error = e
-            if attempt == 0:
-                continue
-    raise last_error
+    def _do_call():
+        response = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=SubtopicLLMSchema,
+                temperature=0.2,
+            ),
+        )
+        return json.loads(_strip_markdown_fences(response.text))
+    return _gemini_call_with_retry(_do_call)
 
 
 class DiagramClassification(BaseModel):
@@ -286,7 +332,7 @@ def _classify_visual_need(subtopic_title: str, explanation: str) -> str:
     outputs like 'structural (anatomy)' still match correctly.
     """
     prompt = (
-        f"Classify this biology subtopic into exactly one category.\n\n"
+        f"Classify this subtopic into exactly one category based on its content.\n\n"
         f"Categories:\n"
         f"  - process: describes a sequence of steps, a cycle, a pathway, or a flow of events\n"
         f"  - structural: describes physical anatomy, the appearance of a structure, or what something looks like\n"
@@ -296,14 +342,16 @@ def _classify_visual_need(subtopic_title: str, explanation: str) -> str:
         f"Output a JSON object with a single key 'category' whose value is one of: process, structural, none"
     )
     try:
-        response = client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                temperature=0.1,
-            ),
-        )
+        def _do_call():
+            return client.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    temperature=0.1,
+                ),
+            )
+        response = _gemini_call_with_retry(_do_call)
         raw = response.text.lower()
         # Keyword matching — resilient to verbose LLM responses
         if "structural" in raw:
@@ -320,16 +368,14 @@ def _classify_visual_need(subtopic_title: str, explanation: str) -> str:
 
 
 def _generate_mermaid_diagram(subtopic_title: str, explanation: str) -> str | None:
-    prompt = (
+    raw_prompt = (
         f"You are an expert diagram designer. Create a Mermaid.js diagram (flowchart TD or LR) illustrating the key steps of this process.\n"
         f"Rules: Max 5-10 nodes, grounded strictly in the explanation below, clear labels.\n"
-        f"Subtopic: {subtopic_title}\n\nExplanation:\n{explanation}"
+        f"Subtopic: {subtopic_title}\n\nExplanation:\n{explanation}\n\n"
+        f"OUTPUT ONLY THE MERMAID CODE. NO MARKDOWN FENCES. NO EXPLANATIONS."
     )
-    for attempt in range(2):
-        try:
-            # We don't use JSON schema here because Mermaid often contains quotes/newlines that break naive JSON encoders.
-            # Just ask for raw text and strip fences.
-            raw_prompt = prompt + "\n\nOUTPUT ONLY THE MERMAID CODE. NO MARKDOWN FENCES. NO EXPLANATIONS."
+    try:
+        def _do_call():
             response = client.models.generate_content(
                 model=GEMINI_MODEL,
                 contents=raw_prompt,
@@ -338,136 +384,293 @@ def _generate_mermaid_diagram(subtopic_title: str, explanation: str) -> str | No
             code = _strip_markdown_fences(response.text)
             if "graph" in code or "flowchart" in code or "sequenceDiagram" in code:
                 return code
-        except Exception:
-            if attempt == 0:
-                continue
-    return None
+            return None
+        return _gemini_call_with_retry(_do_call)
+    except Exception:
+        return None
 
 class ImageRelevance(BaseModel):
     score: int = Field(description="Relevance score from 1 to 10")
 
-async def _find_reference_image(subtopic_title: str) -> dict | None:
-    # 1. Generate an optimized search query
-    # Subtopic titles can be long (e.g., "Chloroplast Structure and Pigments").
-    # We use a fast LLM call to extract the core 1-3 word noun phrase for the search.
-    query_prompt = (
-        f"Extract the core 1-3 word noun phrase from this biology subtopic for an image search. "
-        f"Subtopic: '{subtopic_title}'. Output ONLY the search terms, no quotes, no extra text."
-    )
-    import asyncio
+async def _find_reference_image(subtopic_title: str, subject: str = "general") -> dict | None:
+    """
+    Find a relevant Wikimedia image for the given subtopic.
+
+    Args:
+        subtopic_title: The subtopic name (e.g. "Layering and Modularity in Network Architecture").
+        subject: The academic subject domain (e.g. "Computer Networks", "Biology").
+                 Injected into both the query-extraction and vision-scoring prompts so
+                 the model cannot hallucinate an unrelated domain for the search.
+
+    Returns a dict with imageUrl, title, sourceUrl, license, score — or None if
+    no suitable image was found OR if any unhandled error occurs (graceful failure:
+    a missing image must never stall the generation pipeline).
+    """
     try:
-        loop = asyncio.get_event_loop()
-        query_resp = await loop.run_in_executor(None, lambda: client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=query_prompt,
-            config=types.GenerateContentConfig(temperature=0.1)
-        ))
-        core_term = query_resp.text.strip().strip("'\"")
-    except Exception:
-        core_term = " ".join(subtopic_title.split()[:2])  # fallback
-        
-    await asyncio.sleep(API_CALL_DELAY_S)
-
-    # 2. Search Wikimedia API
-    async def fetch_candidates(search_query: str) -> list[dict]:
-        url = "https://commons.wikimedia.org/w/api.php"
-        params = {
-            "action": "query",
-            "format": "json",
-            "generator": "search",
-            "gsrsearch": f"filetype:bitmap {search_query}",
-            "gsrnamespace": 6,
-            "gsrlimit": 8,
-            "prop": "imageinfo",
-            "iiprop": "url|extmetadata"
-        }
-        async with httpx.AsyncClient(headers={"User-Agent": WIKIMEDIA_UA}) as http_client:
-            try:
-                resp = await http_client.get(url, params=params, timeout=10.0)
-                data = resp.json()
-            except Exception as e:
-                print(f"  [WIKIMEDIA ERROR] {e}")
-                return []
-        
-        pages = data.get("query", {}).get("pages", {})
-        cands = []
-        for page_id, page in pages.items():
-            imageinfo = page.get("imageinfo", [])
-            if not imageinfo:
-                continue
-            info = imageinfo[0]
-            ext = info.get("extmetadata", {})
-            cands.append({
-                "imageUrl": info.get("url"),
-                "title": page.get("title", "").replace("File:", ""),
-                "sourceUrl": info.get("descriptionurl"),
-                "license": ext.get("LicenseShortName", {}).get("value", "Public Domain")
-            })
-        return cands
-
-    search_query = f"{core_term} diagram OR {core_term} structure"
-    print(f"  [IMAGE SEARCH] Extracted core term: '{core_term}' -> Query: '{search_query}'")
-    candidates = await fetch_candidates(search_query)
-
-    if len(candidates) < 3:
-        fallback_term = core_term.split()[0]
-        fallback_query = f"{fallback_term} diagram OR {fallback_term} structure"
-        print(f"  [IMAGE SEARCH] Few candidates. Falling back to: '{fallback_query}'")
-        candidates = await fetch_candidates(fallback_query)
-
-    print(f"\n[IMAGE SEARCH] Subtopic: '{subtopic_title}' — Found {len(candidates)} Wikimedia candidates:")
-    for i, c in enumerate(candidates):
-        print(f"  [{i+1}] {c['title']} | {c['imageUrl']}")
-
-    # 2. Verify with Gemini Vision
-    best = None
-    for candidate in candidates:
+        # ------------------------------------------------------------------
+        # 1. Generate a domain-aware search query via LLM
+        # ------------------------------------------------------------------
+        # FIX 1 & 4: Removed hardcoded "biology" from the prompt.
+        # The `subject` parameter now carries the actual domain so the LLM
+        # cannot hallucinate an unrelated subject when given e.g. a CS subtopic.
+        query_prompt = (
+            f"Extract the core 1-3 word noun phrase from this {subject} subtopic for "
+            f"a Wikimedia Commons image search. The phrase must be specific to the "
+            f"{subject} domain — do NOT substitute terms from other fields.\n"
+            f"Subtopic: '{subtopic_title}'.\n"
+            f"Output ONLY the search terms, no quotes, no extra text."
+        )
         try:
-            async with httpx.AsyncClient(headers={"User-Agent": WIKIMEDIA_UA}) as http_client:
-                img_resp = await http_client.get(candidate["imageUrl"], timeout=8.0, follow_redirects=True)
-                img_resp.raise_for_status()
-                image_bytes = img_resp.content
-                if len(image_bytes) < 2000:  # skip trivial/error responses
-                    print(f"  [SKIP] '{candidate['title']}' — response too small ({len(image_bytes)} bytes)")
-                    continue
-
-            # Detect actual MIME type from content header or URL extension
-            content_type = img_resp.headers.get("content-type", "image/jpeg").split(";")[0].strip()
-            if content_type not in ("image/jpeg", "image/png", "image/gif", "image/webp"):
-                content_type = "image/jpeg"  # safe fallback
-
-            prompt = (
-                f"Does this image accurately and clearly depict '{subtopic_title}'? "
-                f"Rate its relevance on a scale from 1 to 10, where 10 means a perfect, "
-                f"clear, labeled diagram or photo of {subtopic_title}, and 1 means completely wrong subject. "
-                f"Output only the JSON."
-            )
-            response = client.models.generate_content(
-                model=GEMINI_MODEL,
-                contents=[
-                    types.Part.from_bytes(data=image_bytes, mime_type=content_type),
-                    prompt
-                ],
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=ImageRelevance,
-                    temperature=0.1
+            loop = asyncio.get_event_loop()
+            query_resp = await loop.run_in_executor(
+                None,
+                lambda: _gemini_call_with_retry(
+                    client.models.generate_content,
+                    model=GEMINI_MODEL,
+                    contents=query_prompt,
+                    config=types.GenerateContentConfig(temperature=0.1)
                 )
             )
-            score = json.loads(response.text).get("score", 0)
-            print(f"  [VISION SCORE] '{candidate['title']}' → score={score}/10")
-            if best is None or score > best["score"]:
-                best = {**candidate, "score": score}
-        except Exception as e:
-            print(f"  [VISION ERROR] '{candidate.get('title', '?')}' → {e}")
-            continue
+            core_term = query_resp.text.strip().strip("'\"")
+        except Exception:
+            core_term = " ".join(subtopic_title.split()[:3])  # domain-agnostic fallback
 
-    if best and best["score"] >= 7:
-        print(f"  [SELECTED] '{best['title']}' with score={best['score']}/10")
-        return best
+        await asyncio.sleep(API_CALL_DELAY_S)
 
-    print(f"  [NO MATCH] No image scored >= 7 for '{subtopic_title}'")
-    return None
+        # ------------------------------------------------------------------
+        # 2. Search Wikimedia Commons
+        # ------------------------------------------------------------------
+        async def fetch_candidates(search_query: str) -> list[dict]:
+            url = "https://commons.wikimedia.org/w/api.php"
+            params = {
+                "action": "query",
+                "format": "json",
+                "generator": "search",
+                "gsrsearch": f"filetype:bitmap {search_query}",
+                "gsrnamespace": 6,
+                "gsrlimit": 8,
+                "prop": "imageinfo",
+                "iiprop": "url|extmetadata"
+            }
+            async with httpx.AsyncClient(headers={"User-Agent": WIKIMEDIA_UA}) as http_client:
+                try:
+                    resp = await http_client.get(url, params=params, timeout=10.0)
+                    data = resp.json()
+                except Exception as e:
+                    print(f"  [WIKIMEDIA ERROR] {e}")
+                    return []
+
+            pages = data.get("query", {}).get("pages", {})
+            cands = []
+            for page_id, page in pages.items():
+                imageinfo = page.get("imageinfo", [])
+                if not imageinfo:
+                    continue
+                info = imageinfo[0]
+                ext = info.get("extmetadata", {})
+                cands.append({
+                    "imageUrl": info.get("url"),
+                    "title": page.get("title", "").replace("File:", ""),
+                    "sourceUrl": info.get("descriptionurl"),
+                    "license": ext.get("LicenseShortName", {}).get("value", "Public Domain")
+                })
+            return cands
+
+        # FIX 1 & 4: Primary query now prefixes the subject domain so Wikimedia
+        # returns domain-relevant results even for ambiguous terms like "layering".
+        search_query = f"{subject} {core_term} diagram OR {subject} {core_term} structure"
+        print(f"  [IMAGE SEARCH] Extracted core term: '{core_term}' -> Query: '{search_query}'")
+        candidates = await fetch_candidates(search_query)
+
+        if len(candidates) < 3:
+            # FIX 4: Fallback also uses subject-prefixed term (was inheriting the
+            # same domain-hallucination bug as the primary query).
+            fallback_first_word = core_term.split()[0]
+            fallback_query = f"{subject} {fallback_first_word} diagram OR {subject} {fallback_first_word} structure"
+            print(f"  [IMAGE SEARCH] Few candidates. Falling back to: '{fallback_query}'")
+            candidates = await fetch_candidates(fallback_query)
+
+        print(f"\n[IMAGE SEARCH] Subtopic: '{subtopic_title}' — Found {len(candidates)} Wikimedia candidates:")
+        for i, c in enumerate(candidates):
+            print(f"  [{i+1}] {c['title']} | {c['imageUrl']}")
+
+        # ------------------------------------------------------------------
+        # 3. Vision-score each candidate with retry-with-backoff (FIX 2 & 3)
+        # ------------------------------------------------------------------
+        best = None
+        for candidate in candidates:
+            try:
+                async with httpx.AsyncClient(headers={"User-Agent": WIKIMEDIA_UA}) as http_client:
+                    img_resp = await http_client.get(candidate["imageUrl"], timeout=8.0, follow_redirects=True)
+                    img_resp.raise_for_status()
+                    image_bytes = img_resp.content
+                    if len(image_bytes) < 2000:
+                        print(f"  [SKIP] '{candidate['title']}' — response too small ({len(image_bytes)} bytes)")
+                        continue
+
+                content_type = img_resp.headers.get("content-type", "image/jpeg").split(";")[0].strip()
+                if content_type not in ("image/jpeg", "image/png", "image/gif", "image/webp"):
+                    content_type = "image/jpeg"
+
+                # FIX 2: Inject subject domain into the scoring prompt so the
+                # vision model judges topical relevance, not just visual similarity.
+                # Previously the prompt only mentioned the subtopic title, which let
+                # anatomically-layered images score high for CS "layering" subtopics.
+                vision_prompt = (
+                    f"You are evaluating an image for a {subject} educational resource.\n"
+                    f"Does this image accurately and clearly depict '{subtopic_title}' "
+                    f"as it would be understood in the context of {subject}?\n"
+                    f"Rate its relevance on a scale from 1 to 10, where:\n"
+                    f"  10 = perfect, clear, labeled diagram or photo directly illustrating "
+                    f"'{subtopic_title}' in {subject}\n"
+                    f"   1 = completely wrong subject or from an unrelated field\n"
+                    f"If the image is from a different academic field (e.g. biology when "
+                    f"the subject is {subject}), score it 1-2 regardless of visual quality.\n"
+                    f"Output only the JSON."
+                )
+
+                # FIX 3: Use _gemini_call_with_retry for vision scoring — the most
+                # quota-intensive step (one API call per candidate image).
+                response = _gemini_call_with_retry(
+                    client.models.generate_content,
+                    model=GEMINI_MODEL,
+                    contents=[
+                        types.Part.from_bytes(data=image_bytes, mime_type=content_type),
+                        vision_prompt
+                    ],
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=ImageRelevance,
+                        temperature=0.1
+                    )
+                )
+                score = json.loads(response.text).get("score", 0)
+                print(f"  [VISION SCORE] '{candidate['title']}' → score={score}/10")
+                if best is None or score > best["score"]:
+                    best = {**candidate, "score": score}
+            except Exception as e:
+                print(f"  [VISION ERROR] '{candidate.get('title', '?')}' → {e}")
+                continue
+
+        if best and best["score"] >= 7:
+            print(f"  [SELECTED] '{best['title']}' with score={best['score']}/10")
+            return best
+
+        print(f"  [NO MATCH] No image scored >= 7 for '{subtopic_title}'")
+        return None
+
+    except Exception as e:
+        # FIX 5: Graceful-failure path — any unhandled error (network, quota
+        # exhaustion after all retries, etc.) returns None so the section SSE
+        # event still fires with reference_image: null. A missing image must
+        # NEVER stall the entire generation pipeline.
+        print(f"  [IMAGE SEARCH FATAL] '{subtopic_title}' — aborting image search gracefully: {e}")
+        return None
+
+def _validate_mnemonic(mnemonic_data: dict) -> bool:
+    """
+    Validates that a generated mnemonic is internally consistent.
+    For acronym/acrostic types, it extracts each word in the mnemonic phrase
+    and checks that it appears (case-insensitively) in the explanation field,
+    ensuring the mnemonic phrase words match the terms they are mapping to.
+    """
+    if not mnemonic_data.get("mnemonic_applicable"):
+        return True
+    
+    m_type = mnemonic_data.get("mnemonic_type", "none").lower()
+    if m_type not in ("acronym", "acrostic"):
+        return True
+        
+    mnemonic_str = mnemonic_data.get("mnemonic", "")
+    explanation_str = mnemonic_data.get("explanation", "")
+    
+    # Strip common prefixes like "STG-P:" or "Acronym:"
+    if ":" in mnemonic_str:
+        mnemonic_str = mnemonic_str.split(":", 1)[1]
+    
+    # Split mnemonic into words, stripping punctuation
+    import string
+    # Replace common punctuation with space to split cleanly
+    clean_str = mnemonic_str.translate(str.maketrans(string.punctuation, ' ' * len(string.punctuation)))
+    words = []
+    for w in clean_str.split():
+        w_clean = w.strip().lower()
+        # Filter out common stop words / short words
+        if w_clean and w_clean not in (
+            "and", "or", "but", "the", "a", "an", "of", "to", "in", "on", "for", "with", "at", "by", "is"
+        ):
+            words.append(w_clean)
+            
+    if not words:
+        return False
+        
+    # Check if each word is mentioned in the explanation (case-insensitive)
+    explanation_lower = explanation_str.lower()
+    for w in words:
+        if w not in explanation_lower:
+            print(f"  [MNEMONIC VALIDATION FAILED] Word '{w}' from mnemonic phrase '{mnemonic_str.strip()}' not found in explanation: '{explanation_str}'")
+            return False
+            
+    return True
+
+
+def _validate_comparison_table(ct: dict, sections: list[dict]) -> dict:
+    """
+    Two-stage guard against hallucinated/broken comparison tables:
+
+    Stage A — Grounding check:
+      The model must only compare items that are EXPLICITLY mentioned by name
+      within the provided sections' text.  We concatenate all subtopic titles
+      and explanation text into a single corpus and verify that every item in
+      `compared_items` appears (case-insensitive) somewhere in that corpus.
+      If either item is absent, the table is hallucinated → return false.
+
+    Stage B — Differentiation check:
+      Any row where item_1 == item_2 (after stripping whitespace) means the
+      model copied the same value into both columns, providing zero
+      differentiation.  If ANY row has identical values, the whole table is
+      treated as broken → return false.
+
+    Returns the validated dict with comparison_applicable potentially
+    overridden to False.
+    """
+    if not ct.get("comparison_applicable"):
+        return ct   # already false, nothing to validate
+
+    compared_items = ct.get("compared_items") or []
+    dimensions = ct.get("dimensions") or []
+
+    # Build corpus from all section titles + explanations
+    corpus = " ".join(
+        (s.get("subtopicTitle", "") + " " + s.get("explanation", ""))
+        for s in sections
+    ).lower()
+
+    # Stage A: confirm each compared item is grounded in the actual sections
+    for item in compared_items:
+        if item.lower() not in corpus:
+            print(
+                f"  [COMPARISON INVALID — GROUNDING] Item '{item}' not found in "
+                f"any section's text. Discarding hallucinated comparison table."
+            )
+            ct = dict(ct)  # don't mutate original
+            ct["comparison_applicable"] = False
+            return ct
+
+    # Stage B: check for identical column values in any row
+    for dim in dimensions:
+        v1 = (dim.get("item_1") or "").strip()
+        v2 = (dim.get("item_2") or "").strip()
+        if v1 == v2:
+            print(
+                f"  [COMPARISON INVALID — IDENTICAL COLS] Dimension '{dim.get('aspect')}' "
+                f"has identical values in both columns. Discarding non-differentiating table."
+            )
+            ct = dict(ct)
+            ct["comparison_applicable"] = False
+            return ct
+
+    return ct
 
 @app.post("/api/generate-topic-content")
 async def generate_topic_content(request: TopicContentRequest):
@@ -543,7 +746,9 @@ async def generate_topic_content(request: TopicContentRequest):
                             
                     elif vis_type == "structural":
                         yield f"data: {json.dumps({'type': 'visual_progress', 'subtopic': subtopic, 'visualType': 'image'})}\n\n"
-                        img_data = await _find_reference_image(subtopic)  # has internal per-image delays
+                        # Pass the subject domain so query-extraction and vision-scoring
+                        # prompts stay in the correct academic field (fixes domain hallucination).
+                        img_data = await _find_reference_image(subtopic, subject=request.unitTitle)
                         if img_data:
                             section_data["reference_image"] = img_data
                 
@@ -556,10 +761,116 @@ async def generate_topic_content(request: TopicContentRequest):
                 })
                 yield f"data: {section_msg}\n\n"
 
+            # --- STAGE 5: MNEMONICS & COMPARISON TABLES ---
+            yield f"data: {json.dumps({'type': 'progress', 'subtopic': 'Checking for mnemonics...', 'current': total, 'total': total})}\n\n"
+
+            async def _proc_mnemonic(sec):
+                prompt = (
+                    f"You are an educational psychology expert specialized in learning aids and memory techniques.\n"
+                    f"Subtopic Title: {sec.get('subtopicTitle')}\n"
+                    f"Explanation:\n{sec.get('explanation')}\n"
+                    f"Key Terms:\n{json.dumps(sec.get('keyTerms', []))}\n\n"
+                    f"Task:\n"
+                    f"1. Determine whether this subtopic actually benefits from a mnemonic. "
+                    f"Mnemonics are highly effective for ordered lists, sequences, steps, or arbitrary groupings that are hard to memorize (e.g., taxonomic ranks, OSI layers, phases of a cycle). "
+                    f"They are NOT useful for purely conceptual/logical/causal explanations that are better understood than memorized (e.g. why enzymes denature, how diffusion works). "
+                    f"Set `mnemonic_applicable` to true/false accordingly.\n"
+                    f"2. If applicable, design ONE genuinely clever, memorable, and high-quality mnemonic (acronym, acrostic sentence, or rhyme) that fits the key terms/concepts of this subtopic perfectly. "
+                    f"Do not write generic placeholder sentences. Make it fun, creative, and educationally sound.\n"
+                    f"3. Provide a brief explanation of how each part of the mnemonic maps to the actual concepts to make it usable.\n\n"
+                    f"CRITICAL SELF-VERIFICATION INSTRUCTION:\n"
+                    f"Before finalizing, verify each word/letter in your mnemonic phrase actually starts with or represents the correct corresponding term from the explanation. "
+                    f"If any word doesn't match, regenerate that word until it does.\n\n"
+                    f"Output strictly as a JSON object matching the requested schema."
+                )
+                for attempt in range(2):
+                    try:
+                        def _call():
+                            response = client.models.generate_content(
+                                model=GEMINI_MODEL,
+                                contents=prompt,
+                                config=types.GenerateContentConfig(
+                                    response_mime_type="application/json",
+                                    response_schema=MnemonicResponse,
+                                    temperature=0.2 if attempt == 0 else 0.5,
+                                ),
+                            )
+                            return json.loads(_strip_markdown_fences(response.text))
+                        mnemonic_data = await loop.run_in_executor(None, lambda: _gemini_call_with_retry(_call))
+                        if _validate_mnemonic(mnemonic_data):
+                            sec["mnemonic"] = mnemonic_data
+                            break
+                        else:
+                            if attempt == 0:
+                                print(f"  [MNEMONIC RETRY] Mnemonic validation failed for '{sec.get('subtopicTitle')}', retrying generation once.")
+                                continue
+                            sec["mnemonic"] = mnemonic_data
+                    except Exception as ex:
+                        print(f"  [MNEMONIC ERROR] {sec.get('subtopicTitle')} => {ex}")
+                        sec["mnemonic"] = {"mnemonic_applicable": False}
+
+            await asyncio.gather(*(_proc_mnemonic(sec) for sec in sections))
+            await asyncio.sleep(API_CALL_DELAY_S)
+
+            yield f"data: {json.dumps({'type': 'progress', 'subtopic': 'Building comparison table...', 'current': total, 'total': total})}\n\n"
+
+            # Check for comparison table
+            comparison_table = {"comparison_applicable": False}
+            subtopic_summaries = [
+                {"subtopicTitle": s.get("subtopicTitle"), "explanation": s.get("explanation", "")[:1200]}
+                for s in sections
+            ]
+            # Build an explicit list of subtopic titles so the model knows exactly
+            # what names are available — prevents hallucinating items like OSI/TCP-IP
+            # when the topic's actual subtopics never mention them.
+            subtopic_titles_list = ", ".join(f"'{s.get('subtopicTitle')}'"
+                                             for s in sections)
+            comp_prompt = (
+                f"You are an expert curriculum designer.\n"
+                f"Topic: {request.topicTitle}\n"
+                f"The subtopics for this topic are EXACTLY: [{subtopic_titles_list}]\n"
+                f"Here is the full generated content for each subtopic:\n"
+                f"{json.dumps(subtopic_summaries)}\n\n"
+                f"Task:\n"
+                f"1. Determine whether there are genuinely comparable pairs/groups WITHIN the above\n"
+                f"   subtopics — meaning the items to compare must be EXPLICITLY named and discussed\n"
+                f"   in the provided subtopic content above (e.g. both 'OSI Model' and 'TCP/IP Model'\n"
+                f"   must each appear by name in the sections). Do NOT use general domain knowledge\n"
+                f"   about the subject to propose a comparison that is not grounded in the actual\n"
+                f"   content provided. If the subtopics are sequential steps of a single process,\n"
+                f"   cover unrelated concepts, or simply do not contain two explicitly named\n"
+                f"   comparable items, set comparison_applicable to false.\n"
+                f"2. If applicable, identify the two main comparable items and populate\n"
+                f"   `compared_items` with exactly their names as used in the content.\n"
+                f"3. Generate a structured comparison table with 4-6 meaningful dimensions.\n"
+                f"   CRITICAL: Every row's item_1 and item_2 values MUST be genuinely different —\n"
+                f"   if you cannot find a real difference for a dimension, omit that dimension\n"
+                f"   rather than copy the same text into both columns.\n\n"
+                f"Output strictly as a JSON object matching the requested schema."
+            )
+            try:
+                def _call_comp():
+                    response = client.models.generate_content(
+                        model=GEMINI_MODEL,
+                        contents=comp_prompt,
+                        config=types.GenerateContentConfig(
+                            response_mime_type="application/json",
+                            response_schema=ComparisonTableResponse,
+                            temperature=0.2,
+                        ),
+                    )
+                    return json.loads(_strip_markdown_fences(response.text))
+                raw_ct = await loop.run_in_executor(None, lambda: _gemini_call_with_retry(_call_comp))
+                # Fix 2: Validate grounding and differentiation before accepting
+                comparison_table = _validate_comparison_table(raw_ct, sections)
+            except Exception as ex:
+                print(f"  [COMPARISON ERROR] {request.topicTitle} => {ex}")
+
             # Final payload
             final_data = {
                 "topicId": topic_id,
-                "sections": sections
+                "sections": sections,
+                "comparison_table": comparison_table
             }
             
             # Save to cache
@@ -567,7 +878,7 @@ async def generate_topic_content(request: TopicContentRequest):
             with open(cache_file, "w") as f:
                 json.dump(final_data, f)
 
-            yield f"data: {json.dumps({'type': 'complete', 'topicId': topic_id, 'sections': sections})}\n\n"
+            yield f"data: {json.dumps({'type': 'complete', 'topicId': topic_id, 'sections': sections, 'comparison_table': comparison_table})}\n\n"
 
         except Exception as e:
             error_data = json.dumps({"type": "error", "message": str(e)})
@@ -576,3 +887,100 @@ async def generate_topic_content(request: TopicContentRequest):
         yield "data: [DONE]\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+@app.post("/api/generate-mnemonic")
+async def generate_mnemonic(request: MnemonicRequest):
+    prompt = (
+        f"You are an educational psychology expert specialized in learning aids and memory techniques.\n"
+        f"Subtopic Title: {request.subtopicTitle}\n"
+        f"Explanation:\n{request.explanation}\n"
+        f"Key Terms:\n{json.dumps(request.keyTerms)}\n\n"
+        f"Task:\n"
+        f"1. Determine whether this subtopic actually benefits from a mnemonic. "
+        f"Mnemonics are highly effective for ordered lists, sequences, steps, or arbitrary groupings that are hard to memorize (e.g., taxonomic ranks, OSI layers, phases of a cycle). "
+        f"They are NOT useful for purely conceptual/logical/causal explanations that are better understood than memorized (e.g. why enzymes denature, how diffusion works). "
+        f"Set `mnemonic_applicable` to true/false accordingly.\n"
+        f"2. If applicable, design ONE genuinely clever, memorable, and high-quality mnemonic (acronym, acrostic sentence, or rhyme) that fits the key terms/concepts of this subtopic perfectly. "
+        f"Do not write generic placeholder sentences. Make it fun, creative, and educationally sound.\n"
+        f"3. Provide a brief explanation of how each part of the mnemonic maps to the actual concepts to make it usable.\n\n"
+        f"CRITICAL SELF-VERIFICATION INSTRUCTION:\n"
+        f"Before finalizing, verify each word/letter in your mnemonic phrase actually starts with or represents the correct corresponding term from the explanation. "
+        f"If any word doesn't match, regenerate that word until it does.\n\n"
+        f"Output strictly as a JSON object matching the requested schema."
+    )
+    last_exc = None
+    for attempt in range(2):
+        try:
+            def _call():
+                response = client.models.generate_content(
+                    model=GEMINI_MODEL,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=MnemonicResponse,
+                        temperature=0.2 if attempt == 0 else 0.5
+                    )
+                )
+                return json.loads(_strip_markdown_fences(response.text))
+            mnemonic_data = _gemini_call_with_retry(_call)
+            if _validate_mnemonic(mnemonic_data):
+                return mnemonic_data
+            else:
+                if attempt == 0:
+                    print(f"  [API MNEMONIC RETRY] Mnemonic validation failed, retrying once.")
+                    continue
+                return mnemonic_data
+        except Exception as e:
+            last_exc = e
+            continue
+    raise HTTPException(status_code=500, detail=str(last_exc))
+
+
+@app.post("/api/generate-comparison-table")
+async def generate_comparison_table(request: ComparisonRequest):
+    subtopic_summaries = [
+        {"subtopicTitle": s.get("subtopicTitle"), "explanation": s.get("explanation", "")[:1200]}
+        for s in request.sections
+    ]
+    subtopic_titles_list = ", ".join(f"'{s.get('subtopicTitle')}'"
+                                     for s in request.sections)
+    prompt = (
+        f"You are an expert curriculum designer.\n"
+        f"Topic: {request.topicTitle}\n"
+        f"The subtopics for this topic are EXACTLY: [{subtopic_titles_list}]\n"
+        f"Here is the full generated content for each subtopic:\n"
+        f"{json.dumps(subtopic_summaries)}\n\n"
+        f"Task:\n"
+        f"1. Determine whether there are genuinely comparable pairs/groups WITHIN the above\n"
+        f"   subtopics — meaning the items to compare must be EXPLICITLY named and discussed\n"
+        f"   in the provided subtopic content above (e.g. both 'OSI Model' and 'TCP/IP Model'\n"
+        f"   must each appear by name in the sections). Do NOT use general domain knowledge\n"
+        f"   about the subject to propose a comparison that is not grounded in the actual\n"
+        f"   content provided. If the subtopics are sequential steps of a single process,\n"
+        f"   cover unrelated concepts, or simply do not contain two explicitly named\n"
+        f"   comparable items, set comparison_applicable to false.\n"
+        f"2. If applicable, identify the two main comparable items and populate\n"
+        f"   `compared_items` with exactly their names as used in the content.\n"
+        f"3. Generate a structured comparison table with 4-6 meaningful dimensions.\n"
+        f"   CRITICAL: Every row's item_1 and item_2 values MUST be genuinely different —\n"
+        f"   if you cannot find a real difference for a dimension, omit that dimension\n"
+        f"   rather than copy the same text into both columns.\n\n"
+        f"Output strictly as a JSON object matching the requested schema."
+    )
+    try:
+        def _call_comp():
+            response = client.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=ComparisonTableResponse,
+                    temperature=0.2
+                )
+            )
+            return json.loads(_strip_markdown_fences(response.text))
+        raw_ct = _gemini_call_with_retry(_call_comp)
+        return _validate_comparison_table(raw_ct, request.sections)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
