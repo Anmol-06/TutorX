@@ -5,7 +5,8 @@ import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 import httpx
@@ -1433,4 +1434,31 @@ async def revoice_section(request: RevoiceRequest):
 
     raise HTTPException(status_code=500, detail=f"Revoiced explanation failed validation: {str(last_exc)}")
 
+# ---------------------------------------------------------
+# Static Frontend Serving for Single Container Deployment
+# ---------------------------------------------------------
+frontend_dist_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend", "dist")
 
+if os.path.isdir(frontend_dist_path):
+    # Mount assets folder explicitly if it exists
+    assets_dir = os.path.join(frontend_dist_path, "assets")
+    if os.path.isdir(assets_dir):
+        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+    # Catch-all route to serve the React app (index.html)
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_frontend(full_path: str):
+        # Prevent API routes from being intercepted
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="API route not found")
+            
+        file_path = os.path.join(frontend_dist_path, full_path)
+        if os.path.isfile(file_path) and not os.path.isdir(file_path):
+            return FileResponse(file_path)
+        
+        index_file = os.path.join(frontend_dist_path, "index.html")
+        if os.path.isfile(index_file):
+            return FileResponse(index_file)
+        raise HTTPException(status_code=404, detail="Frontend index.html not found")
+else:
+    print(f"Warning: Frontend dist path {frontend_dist_path} not found. Ensure you have built the frontend.")
