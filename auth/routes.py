@@ -32,6 +32,7 @@ from auth.schemas import (
     MigrateGuestDataRequest,
     ProfileOut,
     RegisterRequest,
+    SyllabusTreeOut,
     UserOut,
 )
 from auth.security import (
@@ -194,6 +195,30 @@ async def me(
         user=UserOut.model_validate(user),
         profile=ProfileOut.model_validate(profile) if profile else None,
     )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/auth/me/syllabus
+# ---------------------------------------------------------------------------
+
+@router.get("/me/syllabus", response_model=list[SyllabusTreeOut])
+async def get_my_syllabus(
+    user: User | None = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[SyllabusTreeOut]:
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+        )
+
+    result = await db.execute(
+        select(SyllabusTree).where(SyllabusTree.user_id == user.id)
+    )
+    trees = result.scalars().all()
+
+    return [SyllabusTreeOut.model_validate(t) for t in trees]
+
 
 
 # ---------------------------------------------------------------------------

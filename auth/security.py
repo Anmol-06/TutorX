@@ -78,5 +78,9 @@ def decode_access_token(token: str) -> str | None:
         payload = jwt.decode(token, JWT_SECRET, algorithms=[ALGORITHM])
         user_id: str | None = payload.get("sub")
         return user_id
-    except JWTError:
+    except jwt.ExpiredSignatureError:
+        print(f"[AUTH_DEBUG] JWT rejected: Token has expired")
+        return None
+    except JWTError as e:
+        print(f"[AUTH_DEBUG] JWT rejected: {type(e).__name__} - {str(e)}")
         return None

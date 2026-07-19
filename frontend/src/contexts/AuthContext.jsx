@@ -1,17 +1,18 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { getStoredProfile } from '../utils/studentProfile';
+import { getStoredProfile, saveProfile } from '../utils/studentProfile';
+import { saveSyllabusTree } from '../utils/syllabusStore';
 
 // Helper function to extract all syllabus trees from localStorage
 const getAllGuestSyllabusTrees = () => {
   const trees = [];
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
-    if (key && key.startsWith('syllabus_')) {
-      // Key format: syllabus_{studentId}_{subject}
+    if (key && key.startsWith('tutorx_syllabus_')) {
+      // Key format: tutorx_syllabus_{studentId}_{subject}
       try {
         const parts = key.split('_');
-        if (parts.length >= 3) {
-            const subject = parts.slice(2).join('_');
+        if (parts.length >= 4) {
+            const subject = parts.slice(3).join('_');
             const data = JSON.parse(localStorage.getItem(key));
             if (data && data.tree) {
                 trees.push({ subject, tree: data.tree });
@@ -35,6 +36,40 @@ export const AuthProvider = ({ children }) => {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
 
+  // Sync DB profile and syllabus to localStorage on login
+  const syncDbToLocal = async (user, profile) => {
+    if (profile) {
+      const camelProfile = {
+        studentId: user.id,
+        gradeLevel: profile.grade_level,
+        subject: profile.subject,
+        topic: profile.topic,
+        priorKnowledgeLevel: profile.prior_knowledge_level,
+        strengthWeaknessNotes: profile.strength_weakness_notes,
+        learningStyle: profile.learning_style,
+        language: profile.language,
+      };
+      // Only overwrite if it actually has data
+      if (camelProfile.gradeLevel || camelProfile.subject) {
+        saveProfile(camelProfile);
+      }
+    }
+
+    try {
+      const res = await fetch('/api/auth/me/syllabus');
+      if (res.ok) {
+        const trees = await res.json();
+        for (const t of trees) {
+          if (t.tree_json) {
+            saveSyllabusTree(user.id, t.subject, JSON.parse(t.tree_json));
+          }
+        }
+      }
+    } catch (e) {
+      console.error("Failed to sync syllabus", e);
+    }
+  };
+
   // Helper to hit /api/auth/migrate-guest-data
   const migrateGuestData = async () => {
     try {
@@ -55,23 +90,15 @@ export const AuthProvider = ({ children }) => {
 
       if (response.ok) {
         const data = await response.json();
-        // If it actually migrated data (not skipped), show toast
-        if (data.message && data.message.includes('Migration complete') && !data.message.includes('nothing to migrate') && !data.message.match(/skipped/g)?.length === (profile ? 1 : 0) + syllabus_trees.length) {
-            // Very rudimentary check: if 'skipped' appears less times than items, something migrated.
-            // Better check: just see if it doesn't say "skipped" for everything.
-            // Since backend says e.g. "Migration complete: profile, syllabus[Physics]", 
-            // if it was skipped it would be "Migration complete: profile skipped..., syllabus... skipped"
-            // Let's just check if it contains the word "skipped" for all items.
-            // A simpler approach: if the message does NOT contain the word "skipped" or contains items without "skipped".
-            // Let's just use regex to count "skipped" vs total items migrated. 
-            // Actually, if data.message contains anything *without* "skipped", it means something was migrated.
-            const parts = data.message.replace('Migration complete: ', '').split(', ');
-            const migratedSomething = parts.some(p => !p.includes('skipped') && p.trim() !== 'nothing to migrate');
-            
-            if (migratedSomething) {
-              setToastMessage("Your progress has been saved to your account");
-              setTimeout(() => setToastMessage(null), 5000);
-            }
+        const parts = (data.message || '').replace('Migration complete: ', '').split(', ');
+        const migratedSomething = parts.some(p => !p.includes('skipped') && p.trim() !== 'nothing to migrate');
+        
+        if (migratedSomething) {
+          // Safeguard: ONLY clear guest profile if something was ACTUALLY migrated.
+          // If backend returned "skipped (account already has data)", do NOT touch localStorage.
+          localStorage.removeItem('tutorx_student_profile');
+          setToastMessage("Your progress has been saved to your account");
+          setTimeout(() => setToastMessage(null), 5000);
         }
       }
     } catch (err) {
@@ -87,8 +114,8 @@ export const AuthProvider = ({ children }) => {
         if (response.ok) {
           const data = await response.json();
           setUser(data.user);
-          // Auto-migrate when we discover user is logged in
-          await migrateGuestData();
+          // Sync existing DB data to localStorage BEFORE completing load
+          await syncDbToLocal(data.user, data.profile);
         } else {
           setUser(null); // Guest state
         }
@@ -111,8 +138,9 @@ export const AuthProvider = ({ children }) => {
     });
 
     if (response.ok) {
-      const userData = await response.json();
-      setUser(userData);
+      const data = await response.json();
+      setUser(data.user);
+      await syncDbToLocal(data.user, data.profile);
       await migrateGuestData();
       setIsAuthModalOpen(false);
       return { success: true };
@@ -130,8 +158,9 @@ export const AuthProvider = ({ children }) => {
     });
 
     if (response.ok) {
-      const userData = await response.json();
-      setUser(userData);
+      const data = await response.json();
+      setUser(data.user);
+      await syncDbToLocal(data.user, data.profile);
       await migrateGuestData();
       setIsAuthModalOpen(false);
       return { success: true };
@@ -144,6 +173,7 @@ export const AuthProvider = ({ children }) => {
   const logout = async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
     setUser(null);
+    localStorage.removeItem('tutorx_student_profile');
   };
 
   const openAuthModal = () => setIsAuthModalOpen(true);

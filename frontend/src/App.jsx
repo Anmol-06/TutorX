@@ -8,6 +8,7 @@ import { getStoredProfile } from './utils/studentProfile';
 import { getSyllabusTree, saveSyllabusTree } from './utils/syllabusStore';
 import Header from './components/Header';
 import AuthModal from './components/AuthModal';
+import LandingPage from './components/LandingPage';
 import { useAuth } from './contexts/AuthContext';
 
 /**
@@ -19,29 +20,39 @@ import { useAuth } from './contexts/AuthContext';
  */
 function App() {
   const [profile, setProfile] = useState(null);
-  const [appPhase, setAppPhase] = useState('onboarding'); // 'onboarding' | 'syllabus' | 'study'
+  const [appPhase, setAppPhase] = useState('landing'); // 'landing' | 'onboarding' | 'syllabus' | 'study'
   const [syllabusTree, setSyllabusTree] = useState(null);     // raw tree from API
   const [confirmedTree, setConfirmedTree] = useState(null);   // filtered tree (user-confirmed)
   const [loading, setLoading] = useState(true);
 
-  // On mount, check for stored profile and syllabus tree
+  const { user, isLoading: authLoading, toastMessage } = useAuth();
+
+  // On mount or auth state change, check for stored profile and syllabus tree
   useEffect(() => {
+    if (authLoading) return; // wait for auth state
+
     const stored = getStoredProfile();
-    if (stored && stored.gradeLevel && stored.topic && stored.priorKnowledgeLevel) {
+    
+    // If logged in AND has an existing profile/syllabus, skip marketing hero
+    if (user && stored && stored.gradeLevel && stored.subject) {
       setProfile(stored);
 
       // Check for existing syllabus tree for this student+subject
       const existingTree = getSyllabusTree(stored.studentId, stored.subject);
       if (existingTree && existingTree.tree) {
         setSyllabusTree(existingTree.tree);
-        // Go directly to tree review, not past it — student should confirm selections
+        // TODO: Redirect straight to dashboard/study interface once built. 
+        // For now, send to tree review.
         setAppPhase('syllabus');
       } else {
         setAppPhase('syllabus');
       }
+    } else if (appPhase === 'landing') {
+      // Keep on landing page
     }
+    
     setLoading(false);
-  }, []);
+  }, [user, authLoading]);
 
   // --- Phase handlers ---
 
@@ -77,9 +88,13 @@ function App() {
     setAppPhase('syllabus');
   };
 
-  const { toastMessage } = useAuth();
-
-  if (loading) return null;
+  if (loading || authLoading) {
+    return (
+      <div className="min-h-screen bg-darkbg flex items-center justify-center">
+        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-brand-500"></div>
+      </div>
+    );
+  }
 
   if (window.location.pathname === '/style-guide') {
     return <StyleGuide />;
@@ -102,6 +117,10 @@ function App() {
             <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] rounded-full bg-brand-600/20 blur-[120px]"></div>
             <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] rounded-full bg-blue-600/20 blur-[120px]"></div>
         </div>
+
+        {appPhase === 'landing' && (
+            <LandingPage onStart={() => setAppPhase('onboarding')} />
+        )}
 
         {appPhase === 'onboarding' && (
             <OnboardingForm onComplete={handleOnboardingComplete} />

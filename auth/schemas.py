@@ -92,3 +92,10 @@ class GuestSyllabusPayload(BaseModel):
 class MigrateGuestDataRequest(BaseModel):
     profile: GuestProfilePayload | None = None
     syllabus_trees: list[GuestSyllabusPayload] = []
+
+
+class SyllabusTreeOut(BaseModel):
+    subject: str
+    tree_json: str
+
+    model_config = {"from_attributes": True}
