@@ -6,6 +6,8 @@ import katex from 'katex';
 import mermaid from 'mermaid';
 import 'katex/dist/katex.min.css';
 import { BookOpen, Key, Sigma, Volume2, VolumeX, Image as ImageIcon, GitFork, Lightbulb, HelpCircle, ChevronDown, ChevronUp, CheckCircle, XCircle, RefreshCw, Target } from 'lucide-react';
+import GlassCard from './ui/GlassCard';
+import Button from './ui/Button';
 
 /**
  * Fixes literal two-character "\n" sequences that sometimes survive JSON
@@ -292,7 +294,7 @@ export default function TopicContentView({
                 </div>
                 
                 {onStyleChange && (
-                    <div className="flex items-center gap-1.5 bg-slate-900/50 p-1.5 rounded-xl border border-slate-800 shrink-0">
+                    <div className="flex items-center gap-1.5 bg-elevated p-1.5 rounded-xl border border-subtle shrink-0">
                         {[
                             { id: 'Standard textbook', label: 'Standard' },
                             { id: 'Gen Z Slang', label: 'Gen Z' },
@@ -302,10 +304,10 @@ export default function TopicContentView({
                             <button
                                 key={style.id}
                                 onClick={() => onStyleChange(style.id)}
-                                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 ${
+                                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 border ${
                                     activeStyle === style.id
-                                        ? 'bg-brand-500 text-white shadow-lg shadow-brand-500/20'
-                                        : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+                                        ? 'bg-subtle text-text-primary shadow-sm border-subtle'
+                                        : 'text-text-muted hover:text-text-primary hover:bg-subtle/50 border-transparent'
                                 }`}
                             >
                                 {style.label}
@@ -335,10 +337,10 @@ export default function TopicContentView({
                 }
 
                 return (
-                    <section key={idx} className="glass-panel p-6 sm:p-8 rounded-2xl border border-slate-700/50 space-y-6">
+                    <GlassCard key={idx} className="p-6 sm:p-8 space-y-6">
                         <div className="flex justify-between items-start">
-                            <h2 className="text-2xl font-semibold text-white flex items-center gap-2">
-                                <BookOpen className="text-brand-400 w-6 h-6" />
+                            <h2 className="text-2xl font-display font-semibold text-text-primary flex items-center gap-2">
+                                <BookOpen className="text-primary-400 w-6 h-6" strokeWidth={1.5} />
                                 {section.subtopicTitle}
                             </h2>
                             {onSpeak && (
@@ -346,8 +348,8 @@ export default function TopicContentView({
                                     onClick={() => onSpeak(activeExplanation, section.subtopicTitle)}
                                     className={`p-2 rounded-lg transition-colors ${
                                         speakingSection === section.subtopicTitle
-                                            ? 'text-brand-400 bg-brand-400/10'
-                                            : 'text-slate-400 hover:text-brand-400 hover:bg-slate-800'
+                                            ? 'text-primary-400 bg-primary-400/10'
+                                            : 'text-text-muted hover:text-primary-400 hover:bg-elevated-hover'
                                     }`}
                                     title={speakingSection === section.subtopicTitle ? 'Stop reading' : 'Read aloud'}
                                 >
@@ -369,7 +371,7 @@ export default function TopicContentView({
                          * newlines so paragraph breaks work. This function NEVER touches
                          * the equations array or any formula_latex value.
                          */}
-                        <div className="prose prose-invert prose-brand max-w-none text-slate-300 leading-relaxed">
+                        <div className="prose prose-invert prose-brand max-w-none text-text-primary leading-relaxed">
                             {isActiveRevoicing ? (
                                 <ShimmerLoader />
                             ) : (
@@ -384,10 +386,10 @@ export default function TopicContentView({
                                     {activeStyle === 'Exam-focused' && activeExamCallout && (
                                         <div className="not-prose mt-6 bg-blue-500/5 border border-blue-500/30 rounded-xl overflow-hidden shadow-lg shadow-blue-900/10">
                                             <div className="bg-blue-500/10 px-4 py-2.5 border-b border-blue-500/30 flex items-center gap-2 text-sm font-semibold text-blue-300">
-                                                <Target className="w-5.5 h-5.5 text-blue-400" />
+                                                <Target className="w-5.5 h-5.5 text-blue-400" strokeWidth={1.5} />
                                                 <span>Remember for Exams</span>
                                             </div>
-                                            <div className="p-5 text-sm text-slate-300 leading-relaxed font-sans">
+                                            <div className="p-5 text-sm text-text-primary leading-relaxed font-sans">
                                                 {activeExamCallout}
                                             </div>
                                         </div>
@@ -492,18 +494,18 @@ export default function TopicContentView({
                      * entirely independent of the explanation markdown pipeline above.
                      */}
                     {section.equations && section.equations.length > 0 && (
-                        <div className="mt-8 bg-slate-900/50 border border-slate-700/80 rounded-xl overflow-hidden">
-                            <div className="bg-slate-800/80 px-4 py-2 border-b border-slate-700/80 flex items-center gap-2 text-sm font-medium text-slate-300">
-                                <Sigma className="w-4 h-4 text-blue-500" />
+                        <div className="mt-8 bg-elevated border border-subtle rounded-xl overflow-hidden">
+                            <div className="bg-subtle px-4 py-2 border-b border-subtle flex items-center gap-2 text-sm font-medium text-text-primary">
+                                <Sigma className="w-4 h-4 text-primary-400" strokeWidth={1.5} />
                                 Equations
                             </div>
-                            <div className="divide-y divide-slate-800/50">
+                            <div className="divide-y divide-subtle">
                                 {section.equations.map((eq, eIdx) => (
                                     <div key={eIdx} className="p-5 flex flex-col items-center">
-                                        <div className="text-xl bg-slate-950 p-4 rounded-xl border border-slate-800 w-full overflow-x-auto text-center mb-4">
+                                        <div className="text-xl bg-base p-4 rounded-xl border border-subtle w-full overflow-x-auto text-center mb-4">
                                             <SafeEquation formula={eq.formula_latex} />
                                         </div>
-                                        <div className="text-sm text-slate-400 text-center w-full max-w-2xl">
+                                        <div className="text-sm text-text-muted text-center w-full max-w-2xl">
                                             {eq.explanation}
                                         </div>
                                     </div>
@@ -511,42 +513,42 @@ export default function TopicContentView({
                             </div>
                         </div>
                     )}
-                </section>
+                </GlassCard>
             );
         })}
 
             {/* Comparison/Difference Table */}
             {comparisonTable && comparisonTable.comparison_applicable && comparisonTable.compared_items && comparisonTable.compared_items.length >= 2 && (
-                <div className="glass-panel p-6 sm:p-8 rounded-2xl border border-slate-700/50 space-y-6 mt-12 shadow-xl shadow-brand-900/5">
-                    <header className="border-b border-slate-850 pb-4">
-                        <h2 className="text-2xl font-semibold text-white flex items-center gap-2">
-                            <GitFork className="text-brand-400 w-6 h-6 rotate-90" />
+                <GlassCard className="p-6 sm:p-8 space-y-6 mt-12">
+                    <header className="border-b border-subtle pb-4">
+                        <h2 className="text-2xl font-display font-semibold text-text-primary flex items-center gap-2">
+                            <GitFork className="text-primary-400 w-6 h-6 rotate-90" strokeWidth={1.5} />
                             Comparison Table: {comparisonTable.compared_items[0]} vs {comparisonTable.compared_items[1]}
                         </h2>
-                        <p className="text-sm text-slate-400 mt-1">Structured comparison based on the syllabus contents.</p>
+                        <p className="text-sm text-text-muted mt-1">Structured comparison based on the syllabus contents.</p>
                     </header>
 
-                    <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/20">
-                        <table className="min-w-full divide-y divide-slate-800 text-left">
-                            <thead className="bg-slate-900/65 text-slate-300 text-xs font-semibold uppercase tracking-wider">
+                    <div className="overflow-x-auto rounded-xl border border-subtle bg-elevated">
+                        <table className="min-w-full divide-y divide-subtle text-left">
+                            <thead className="bg-subtle text-text-muted text-xs font-semibold uppercase tracking-wider">
                                 <tr>
-                                    <th scope="col" className="px-6 py-4 font-semibold text-slate-200">Comparison Dimension</th>
-                                    <th scope="col" className="px-6 py-4 font-semibold text-brand-300">{comparisonTable.compared_items[0]}</th>
-                                    <th scope="col" className="px-6 py-4 font-semibold text-blue-300">{comparisonTable.compared_items[1]}</th>
+                                    <th scope="col" className="px-6 py-4 font-semibold text-text-primary">Comparison Dimension</th>
+                                    <th scope="col" className="px-6 py-4 font-semibold text-primary-300">{comparisonTable.compared_items[0]}</th>
+                                    <th scope="col" className="px-6 py-4 font-semibold text-accent-warm">{comparisonTable.compared_items[1]}</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-800/60 bg-transparent text-sm">
+                            <tbody className="divide-y divide-subtle bg-transparent text-sm">
                                 {comparisonTable.dimensions && comparisonTable.dimensions.map((dim, dIdx) => (
-                                    <tr key={dIdx} className="hover:bg-slate-800/10 transition-colors">
-                                        <td className="px-6 py-4 font-medium text-white bg-slate-900/10">{dim.aspect}</td>
-                                        <td className="px-6 py-4 text-slate-300 leading-relaxed">{dim.item_1}</td>
-                                        <td className="px-6 py-4 text-slate-300 leading-relaxed">{dim.item_2}</td>
+                                    <tr key={dIdx} className="hover:bg-elevated-hover transition-colors">
+                                        <td className="px-6 py-4 font-medium text-text-primary bg-subtle/30">{dim.aspect}</td>
+                                        <td className="px-6 py-4 text-text-primary leading-relaxed">{dim.item_1}</td>
+                                        <td className="px-6 py-4 text-text-primary leading-relaxed">{dim.item_2}</td>
                                     </tr>
                                 ))}
                             </tbody>
                         </table>
                     </div>
-                </div>
+                </GlassCard>
             )}
         </div>
     );

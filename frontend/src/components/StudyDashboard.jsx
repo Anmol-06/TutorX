@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { buildContextBlock, saveProfile } from '../utils/studentProfile';
 import TopicContentView from './TopicContentView';
-import { Loader2, CheckCircle2, Circle, AlertCircle, ArrowLeft, LayoutTemplate } from 'lucide-react';
+import { Loader2, CheckCircle2, Circle, AlertCircle, LayoutTemplate } from 'lucide-react';
+import GlassCard from './ui/GlassCard';
+import Button from './ui/Button';
 
 export default function StudyDashboard({ profile, syllabusTree, onEditProfile, onBackToSyllabus }) {
     // Flatten tree into a list of topics for the sidebar
@@ -436,22 +438,27 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
     const currentTopicObj = allTopics.find(t => t.topicId === selectedTopicId);
 
     return (
-        <div className="flex h-[calc(100vh-2rem)] max-w-7xl mx-auto mt-4 gap-6">
+        <div className="flex flex-col md:flex-row h-[calc(100vh-2rem)] max-w-7xl mx-auto mt-4 gap-6 px-4">
             {/* Sidebar */}
-            <div className="w-80 shrink-0 flex flex-col glass-panel rounded-2xl border border-slate-700/50 overflow-hidden">
-                <div className="p-4 border-b border-slate-700/50 bg-slate-800/30 flex justify-between items-center">
-                    <h2 className="font-bold text-white flex items-center gap-2">
-                        <LayoutTemplate className="w-5 h-5 text-brand-400" />
+            <GlassCard className="w-full md:w-80 shrink-0 flex flex-col overflow-hidden h-[40vh] md:h-auto">
+                <div className="p-4 border-b border-subtle bg-elevated flex justify-between items-center">
+                    <h2 className="font-display font-bold text-text-primary flex items-center gap-2">
+                        <LayoutTemplate className="w-5 h-5 text-primary-400" strokeWidth={1.5} />
                         Syllabus
                     </h2>
-                    <button onClick={onBackToSyllabus} className="text-xs px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-400 rounded transition-colors" title="Back to syllabus planner">
+                    <Button 
+                        variant="secondary" 
+                        onClick={onBackToSyllabus} 
+                        className="text-xs px-2 py-1"
+                        title="Back to syllabus planner"
+                    >
                         Planner
-                    </button>
+                    </Button>
                 </div>
                 <div className="flex-1 overflow-y-auto p-3 space-y-4">
                     {syllabusTree.units.map((unit) => (
                         <div key={unit.unitId} className="space-y-1">
-                            <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider px-2 mb-2">
+                            <div className="text-xs font-mono font-semibold text-text-muted uppercase tracking-wider px-2 mb-2">
                                 {unit.unitTitle}
                             </div>
                             {unit.topics.map(topic => {
@@ -464,15 +471,15 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
                                         onClick={() => setSelectedTopicId(topic.topicId)}
                                         className={`w-full text-left px-3 py-2.5 rounded-xl text-sm flex items-start gap-3 transition-colors ${
                                             isSelected 
-                                                ? 'bg-brand-500/20 text-white border border-brand-500/30' 
-                                                : 'text-slate-400 hover:bg-slate-800/50 border border-transparent hover:text-slate-200'
+                                                ? 'bg-primary-500/20 text-text-primary border border-primary-500/30' 
+                                                : 'text-text-muted hover:bg-elevated-hover hover:text-text-primary border border-transparent'
                                         }`}
                                     >
                                         <div className="mt-0.5 shrink-0">
-                                            {status === 'complete' && <CheckCircle2 className="w-4 h-4 text-green-500" />}
-                                            {status === 'generating' && <Loader2 className="w-4 h-4 text-brand-400 animate-spin" />}
-                                            {status === 'pending' && <Circle className="w-4 h-4 text-slate-600" />}
-                                            {status === 'error' && <AlertCircle className="w-4 h-4 text-red-500" />}
+                                            {status === 'complete' && <CheckCircle2 className="w-4 h-4 text-success" strokeWidth={1.5} />}
+                                            {status === 'generating' && <Loader2 className="w-4 h-4 text-primary-400 animate-spin" strokeWidth={1.5} />}
+                                            {status === 'pending' && <Circle className="w-4 h-4 text-text-muted" strokeWidth={1.5} />}
+                                            {status === 'error' && <AlertCircle className="w-4 h-4 text-danger" strokeWidth={1.5} />}
                                         </div>
                                         <span className="flex-1 leading-snug">{topic.topicTitle}</span>
                                     </button>
@@ -481,18 +488,18 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
                         </div>
                     ))}
                 </div>
-            </div>
+            </GlassCard>
 
             {/* Main Content Area */}
-            <div className="flex-1 overflow-y-auto glass-panel rounded-2xl border border-slate-700/50 p-6 sm:p-10">
+            <GlassCard className="flex-1 flex flex-col overflow-y-auto p-6 sm:p-10 h-[60vh] md:h-auto">
                 {currentTopicData.status === 'error' && (
-                    <div className="bg-red-500/20 border border-red-500/50 text-red-200 p-4 rounded-xl flex items-center gap-3">
-                        <AlertCircle className="w-5 h-5 shrink-0" />
+                    <div className="bg-danger/10 border border-danger/30 text-danger-200 p-4 rounded-xl flex items-center gap-3">
+                        <AlertCircle className="w-5 h-5 shrink-0 text-danger" strokeWidth={1.5} />
                         <div>
-                            <p className="font-semibold">Generation failed</p>
-                            <p className="text-sm opacity-80">{currentTopicData.error}</p>
+                            <p className="font-semibold text-danger">Generation failed</p>
+                            <p className="text-sm text-danger/80">{currentTopicData.error}</p>
                         </div>
-                        <button 
+                        <Button 
                             onClick={() => {
                                 if (abortControllerRef.current) {
                                     abortControllerRef.current.abort();
@@ -500,10 +507,10 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
                                 abortControllerRef.current = new AbortController();
                                 generateContent(selectedTopicId, abortControllerRef.current.signal);
                             }}
-                            className="ml-auto px-4 py-1.5 bg-red-500/20 hover:bg-red-500/40 rounded-lg text-sm transition-colors"
+                            className="ml-auto !bg-danger/20 hover:!bg-danger/40 !text-danger"
                         >
                             Retry
-                        </button>
+                        </Button>
                     </div>
                 )}
 
@@ -522,10 +529,10 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
 
                 {/* Loading State for active generation */}
                 {currentTopicData.status === 'generating' && (
-                    <div className="mt-8 p-6 sm:p-8 rounded-2xl border border-brand-500/30 bg-brand-500/5 flex flex-col items-center justify-center text-center space-y-4">
-                        <Loader2 className="w-8 h-8 text-brand-400 animate-spin" />
+                    <div className="mt-8 p-6 sm:p-8 rounded-2xl border border-primary-500/30 bg-primary-500/5 flex flex-col items-center justify-center text-center space-y-4">
+                        <Loader2 className="w-8 h-8 text-primary-400 animate-spin" strokeWidth={1.5} />
                         <div>
-                            <h3 className="text-lg font-medium text-white mb-1">
+                            <h3 className="text-lg font-display font-medium text-text-primary mb-1">
                                 {currentTopicData.progress?.type === 'progress' 
                                     ? `Generating section ${currentTopicData.progress.current} of ${currentTopicData.progress.total}`
                                     : currentTopicData.progress?.type === 'visual_progress'
@@ -535,31 +542,31 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
                                         : 'Preparing topic generation...'}
                             </h3>
                             {currentTopicData.progress && (
-                                <p className="text-brand-300/80 text-sm">
-                                    Focusing on: <strong className="text-brand-300">{currentTopicData.progress.subtopic}</strong>
+                                <p className="text-primary-300/80 text-sm font-sans">
+                                    Focusing on: <strong className="text-primary-300">{currentTopicData.progress.subtopic}</strong>
                                 </p>
                             )}
                         </div>
                         {currentTopicData.progress?.type === 'progress' && (
-                            <div className="w-64 h-2 bg-slate-800 rounded-full overflow-hidden">
+                            <div className="w-64 h-2 bg-elevated border border-subtle rounded-full overflow-hidden">
                                 <div 
-                                    className="h-full bg-brand-500 transition-all duration-500 ease-out"
+                                    className="h-full bg-primary-500 transition-all duration-500 ease-out"
                                     style={{ width: `${(currentTopicData.progress.current / currentTopicData.progress.total) * 100}%` }}
                                 ></div>
                             </div>
                         )}
-                        <p className="text-xs text-slate-500 max-w-sm mt-4">
+                        <p className="text-xs text-text-muted max-w-sm mt-4 font-sans">
                             We are generating a comprehensive, textbook-depth explanation for each subtopic sequentially. This takes a little time to ensure high quality.
                         </p>
                     </div>
                 )}
                 
                 {currentTopicData.status === 'pending' && (
-                    <div className="h-full flex items-center justify-center text-slate-500">
+                    <div className="h-full flex items-center justify-center text-text-muted font-sans">
                         Select a topic from the syllabus to begin.
                     </div>
                 )}
-            </div>
+            </GlassCard>
         </div>
     );
 }

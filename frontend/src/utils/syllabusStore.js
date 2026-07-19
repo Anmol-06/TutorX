@@ -49,3 +49,28 @@ export function getSyllabusTree(studentId, subject) {
         return null;
     }
 }
+
+/**
+ * Retrieve all previously saved syllabus trees for a specific student.
+ * @param {string} studentId
+ * @returns {Array<{ tree: Object, studentId: string, subject: string, savedAt: string }>}
+ */
+export function getAllSyllabusTrees(studentId) {
+    const trees = [];
+    try {
+        const prefix = `${KEY_PREFIX}${studentId}_`;
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (key && key.startsWith(prefix)) {
+                const raw = localStorage.getItem(key);
+                if (raw) {
+                    trees.push(JSON.parse(raw));
+                }
+            }
+        }
+    } catch (e) {
+        console.error('Error reading all syllabus trees', e);
+    }
+    // Sort newest first by savedAt
+    return trees.sort((a, b) => new Date(b.savedAt) - new Date(a.savedAt));
+}

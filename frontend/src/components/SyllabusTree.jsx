@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronRight, BookOpen, BarChart3, CheckSquare, Square } from 'lucide-react';
+import { ChevronDown, ChevronRight, BookOpen, PieChart, Calculator, CheckSquare, Square } from 'lucide-react';
+import GlassCard from './ui/GlassCard';
+import Badge from './ui/Badge';
+import Button from './ui/Button';
 
 /**
  * SyllabusTree — Renders the decomposed topic tree in a collapsible view.
@@ -65,30 +68,31 @@ export default function SyllabusTree({ tree, onConfirm, onRedecompose }) {
     };
 
     const complexityColor = {
-        Foundational: 'bg-green-500/20 text-green-300 border-green-500/30',
-        Intermediate: 'bg-yellow-500/20 text-yellow-300 border-yellow-500/30',
-        Advanced: 'bg-red-500/20 text-red-300 border-red-500/30',
+        Foundational: '!text-success !bg-success/10 !border-success/20',
+        Intermediate: '!text-accent-warm !bg-accent-warm/10 !border-accent-warm/20',
+        Advanced: '!text-danger !bg-danger/10 !border-danger/20',
     };
 
     return (
         <div className="max-w-3xl mx-auto mt-8 space-y-6">
-            <div className="glass-panel p-6 sm:p-8 rounded-2xl shadow-xl border border-slate-700/50">
+            <GlassCard className="p-6 sm:p-8">
                 <div className="flex justify-between items-start mb-6">
                     <div>
-                        <h2 className="text-2xl font-bold text-white flex items-center gap-3">
-                            <BookOpen className="text-brand-400" />
+                        <h2 className="text-2xl font-display font-bold text-text-primary flex items-center gap-3">
+                            <BookOpen className="text-primary-400" strokeWidth={1.5} />
                             Your Learning Map
                         </h2>
-                        <p className="text-slate-400 text-sm mt-1">
+                        <p className="text-text-muted text-sm mt-1">
                             {selectedCount} of {totalTopics} topics selected — uncheck what you already know.
                         </p>
                     </div>
-                    <button
+                    <Button
+                        variant="secondary"
                         onClick={onRedecompose}
-                        className="text-xs px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-400 rounded-lg border border-slate-700 transition-colors"
+                        className="text-xs py-1.5 px-3"
                     >
                         Re-decompose
-                    </button>
+                    </Button>
                 </div>
 
                 <div className="space-y-3">
@@ -97,44 +101,44 @@ export default function SyllabusTree({ tree, onConfirm, onRedecompose }) {
                         const unitCheckedCount = unit.topics.filter(t => checkedTopics.has(t.topicId)).length;
 
                         return (
-                            <div key={unit.unitId} className="border border-slate-700/50 rounded-xl overflow-hidden">
+                            <div key={unit.unitId} className="border border-subtle rounded-xl overflow-hidden bg-elevated">
                                 {/* Unit Header */}
                                 <button
                                     onClick={() => toggleUnit(unit.unitId)}
-                                    className="w-full flex items-center gap-3 p-4 bg-slate-800/60 hover:bg-slate-800 text-left transition-colors"
+                                    className="w-full flex items-center gap-3 p-4 bg-transparent hover:bg-subtle text-left transition-colors"
                                 >
                                     {isUnitOpen ? (
-                                        <ChevronDown className="w-4 h-4 text-brand-400 shrink-0" />
+                                        <ChevronDown className="w-4 h-4 text-primary-400 shrink-0" strokeWidth={1.5} />
                                     ) : (
-                                        <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                                        <ChevronRight className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.5} />
                                     )}
-                                    <span className="font-semibold text-white flex-1">{unit.unitTitle}</span>
-                                    <span className="text-xs text-slate-500">
+                                    <span className="font-semibold text-text-primary flex-1">{unit.unitTitle}</span>
+                                    <span className="text-xs text-text-muted">
                                         {unitCheckedCount}/{unit.topics.length} topics
                                     </span>
                                 </button>
 
                                 {/* Topics */}
                                 {isUnitOpen && (
-                                    <div className="divide-y divide-slate-700/30">
+                                    <div className="divide-y divide-subtle bg-base/50">
                                         {unit.topics.map(topic => {
                                             const isTopicOpen = expandedTopics.has(topic.topicId);
                                             const isChecked = checkedTopics.has(topic.topicId);
                                             const cColor = complexityColor[topic.complexityLevel] || complexityColor.Foundational;
 
                                             return (
-                                                <div key={topic.topicId} className="bg-slate-900/30">
+                                                <div key={topic.topicId}>
                                                     {/* Topic Row */}
                                                     <div className="flex items-center gap-2 px-4 py-3">
                                                         {/* Checkbox */}
                                                         <button
                                                             onClick={() => toggleCheck(topic.topicId)}
-                                                            className="shrink-0 text-brand-400 hover:text-brand-300 transition-colors"
+                                                            className="shrink-0 text-primary-400 hover:text-primary-300 transition-colors"
                                                         >
                                                             {isChecked ? (
-                                                                <CheckSquare className="w-5 h-5" />
+                                                                <CheckSquare className="w-5 h-5" strokeWidth={1.5} />
                                                             ) : (
-                                                                <Square className="w-5 h-5 text-slate-600" />
+                                                                <Square className="w-5 h-5 text-text-muted" strokeWidth={1.5} />
                                                             )}
                                                         </button>
 
@@ -144,29 +148,29 @@ export default function SyllabusTree({ tree, onConfirm, onRedecompose }) {
                                                             className="flex-1 text-left flex items-center gap-2 min-w-0"
                                                         >
                                                             {isTopicOpen ? (
-                                                                <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                                                                <ChevronDown className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.5} />
                                                             ) : (
-                                                                <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                                                                <ChevronRight className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.5} />
                                                             )}
-                                                            <span className={`text-sm truncate ${isChecked ? 'text-slate-200' : 'text-slate-500 line-through'}`}>
+                                                            <span className={`text-sm truncate ${isChecked ? 'text-text-primary' : 'text-text-muted line-through'}`}>
                                                                 {topic.topicTitle}
                                                             </span>
                                                         </button>
 
                                                         {/* Badges */}
-                                                        <div className="flex items-center gap-1.5 shrink-0">
-                                                            <span className={`text-[10px] px-2 py-0.5 rounded-full border ${cColor}`}>
+                                                        <div className="flex items-center gap-1.5 shrink-0 hidden sm:flex">
+                                                            <Badge className={`text-[10px] ${cColor}`}>
                                                                 {topic.complexityLevel}
-                                                            </span>
+                                                            </Badge>
                                                             {topic.needsDiagram && (
-                                                                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30" title="Needs diagram">
-                                                                    📊
-                                                                </span>
+                                                                <Badge className="text-[10px] !text-blue-400 !bg-blue-500/10 !border-blue-500/20" title="Needs diagram">
+                                                                    <PieChart className="w-3 h-3 mr-1" strokeWidth={1.5} /> Visual
+                                                                </Badge>
                                                             )}
                                                             {topic.needsEquations && (
-                                                                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30" title="Needs equations">
-                                                                    ∑
-                                                                </span>
+                                                                <Badge className="text-[10px] !text-purple-400 !bg-purple-500/10 !border-purple-500/20" title="Needs equations">
+                                                                    <Calculator className="w-3 h-3 mr-1" strokeWidth={1.5} /> Math
+                                                                </Badge>
                                                             )}
                                                         </div>
                                                     </div>
@@ -176,8 +180,8 @@ export default function SyllabusTree({ tree, onConfirm, onRedecompose }) {
                                                         <div className="pl-14 pr-4 pb-3">
                                                             <ul className="space-y-1">
                                                                 {topic.subtopics.map((sub, idx) => (
-                                                                    <li key={idx} className="text-xs text-slate-500 flex items-center gap-2">
-                                                                        <span className="w-1 h-1 rounded-full bg-slate-600 shrink-0"></span>
+                                                                    <li key={idx} className="text-xs text-text-muted flex items-center gap-2">
+                                                                        <span className="w-1 h-1 rounded-full bg-text-muted/50 shrink-0"></span>
                                                                         {sub}
                                                                     </li>
                                                                 ))}
@@ -194,14 +198,14 @@ export default function SyllabusTree({ tree, onConfirm, onRedecompose }) {
                     })}
                 </div>
 
-                <button
+                <Button
                     onClick={handleConfirm}
                     disabled={selectedCount === 0}
-                    className="w-full mt-6 py-4 rounded-xl bg-gradient-to-r from-green-600 to-brand-600 hover:from-green-500 hover:to-brand-500 text-white font-semibold text-lg flex items-center justify-center gap-2 disabled:opacity-30 transition-all"
+                    className="w-full mt-6 py-4 !bg-success hover:!bg-success/80 !text-white font-semibold text-lg flex items-center justify-center gap-2 transition-all shadow-lg shadow-success/20 !border-transparent"
                 >
                     Confirm & Start Learning ({selectedCount} topics)
-                </button>
-            </div>
+                </Button>
+            </GlassCard>
         </div>
     );
 }

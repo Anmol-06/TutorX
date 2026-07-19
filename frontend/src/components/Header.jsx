@@ -3,15 +3,25 @@ import { useAuth } from '../contexts/AuthContext';
 import Button from './ui/Button';
 import { LogOut, User, Menu, X } from 'lucide-react';
 
-const Header = () => {
+const Header = ({ onNavigate = () => {} }) => {
   const { user, openAuthModal, logout } = useAuth();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+
+  const handleLogoClick = () => {
+    if (user) {
+      onNavigate('dashboard');
+    } else {
+      onNavigate('landing');
+    }
+  };
 
   return (
     <header className="absolute top-0 left-0 right-0 z-40 p-4 bg-transparent">
       <div className="flex justify-between items-center relative">
         <div className="flex items-center gap-2">
-          <span className="font-display font-bold text-xl text-white tracking-tight">TutorX</span>
+          <button onClick={handleLogoClick} className="font-display font-bold text-xl text-white tracking-tight hover:opacity-80 transition-opacity">
+            TutorX
+          </button>
         </div>
 
         <nav className="hidden md:flex items-center gap-8 absolute left-1/2 -translate-x-1/2">
@@ -22,12 +32,19 @@ const Header = () => {
         <div className="flex items-center gap-4">
           {user ? (
             <div className="hidden md:flex items-center gap-4">
-              <div className="flex items-center gap-2 text-slate-300 bg-white/5 px-3 py-1.5 rounded-full border border-glass-border">
+              <button 
+                onClick={() => onNavigate('dashboard')}
+                className="flex items-center gap-2 text-slate-300 bg-white/5 px-3 py-1.5 rounded-full border border-glass-border hover:bg-white/10 transition-colors"
+                title="Go to Dashboard"
+              >
                 <User className="w-4 h-4" />
                 <span className="text-sm font-medium">{user.name || user.email.split('@')[0]}</span>
-              </div>
+              </button>
               <button 
-                onClick={logout}
+                onClick={() => {
+                  logout();
+                  onNavigate('landing');
+                }}
                 className="text-slate-400 hover:text-white transition-colors p-2"
                 title="Log out"
               >
@@ -62,12 +79,15 @@ const Header = () => {
           
           {user ? (
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-slate-300">
+              <button 
+                onClick={() => { onNavigate('dashboard'); setIsMenuOpen(false); }}
+                className="flex items-center gap-2 text-slate-300 hover:text-white transition-colors"
+              >
                 <User className="w-4 h-4" />
                 <span className="text-sm font-medium">{user.name || user.email.split('@')[0]}</span>
-              </div>
+              </button>
               <button 
-                onClick={() => { logout(); setIsMenuOpen(false); }}
+                onClick={() => { logout(); onNavigate('landing'); setIsMenuOpen(false); }}
                 className="text-slate-400 hover:text-white flex items-center gap-2 text-sm"
               >
                 <LogOut className="w-4 h-4" />

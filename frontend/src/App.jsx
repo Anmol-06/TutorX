@@ -10,45 +10,45 @@ import Header from './components/Header';
 import AuthModal from './components/AuthModal';
 import LandingPage from './components/LandingPage';
 import { useAuth } from './contexts/AuthContext';
+import Dashboard from './components/Dashboard';
 
 /**
- * App — Three-phase flow plus StyleGuide:
+ * App — Four-phase flow plus StyleGuide:
  *  0. "/style-guide" -> StyleGuide
- *  1. "onboarding"  → OnboardingForm
- *  2. "syllabus"    → SyllabusInput + SyllabusTree
- *  3. "study"       → ChatInterface
+ *  1. "landing"     → LandingPage (or Dashboard if logged in)
+ *  2. "onboarding"  → OnboardingForm
+ *  3. "syllabus"    → SyllabusInput + SyllabusTree
+ *  4. "study"       → ChatInterface
+ *  5. "dashboard"   → Profile/Syllabus selector
  */
 function App() {
   const [profile, setProfile] = useState(null);
-  const [appPhase, setAppPhase] = useState('landing'); // 'landing' | 'onboarding' | 'syllabus' | 'study'
+  const [appPhase, setAppPhase] = useState('landing'); // 'landing' | 'onboarding' | 'syllabus' | 'study' | 'dashboard'
   const [syllabusTree, setSyllabusTree] = useState(null);     // raw tree from API
   const [confirmedTree, setConfirmedTree] = useState(null);   // filtered tree (user-confirmed)
   const [loading, setLoading] = useState(true);
 
   const { user, isLoading: authLoading, toastMessage } = useAuth();
 
-  // On mount or auth state change, check for stored profile and syllabus tree
   useEffect(() => {
-    if (authLoading) return; // wait for auth state
+    if (authLoading) return;
 
     const stored = getStoredProfile();
-    
-    // If logged in AND has an existing profile/syllabus, skip marketing hero
-    if (user && stored && stored.gradeLevel && stored.subject) {
+    if (stored && stored.gradeLevel && stored.subject) {
       setProfile(stored);
-
-      // Check for existing syllabus tree for this student+subject
-      const existingTree = getSyllabusTree(stored.studentId, stored.subject);
-      if (existingTree && existingTree.tree) {
-        setSyllabusTree(existingTree.tree);
-        // TODO: Redirect straight to dashboard/study interface once built. 
-        // For now, send to tree review.
-        setAppPhase('syllabus');
-      } else {
-        setAppPhase('syllabus');
+    }
+    
+    // Only run this initial routing logic if we are still deciding where to land
+    if (appPhase === 'landing') {
+      if (window.location.pathname === '/dashboard') {
+        if (user) {
+          setAppPhase('dashboard');
+        } else {
+          setAppPhase('landing');
+        }
+      } else if (user && stored && stored.gradeLevel && stored.subject) {
+        setAppPhase('dashboard');
       }
-    } else if (appPhase === 'landing') {
-      // Keep on landing page
     }
     
     setLoading(false);
@@ -88,6 +88,16 @@ function App() {
     setAppPhase('syllabus');
   };
 
+  const handleContinueSyllabus = (syl) => {
+    // Update profile subject if they picked a different syllabus
+    if (profile && syl.subject !== profile.subject) {
+      setProfile({ ...profile, subject: syl.subject });
+    }
+    setSyllabusTree(syl.tree);
+    setConfirmedTree(syl.tree); // Skip tree review if they are continuing
+    setAppPhase('study');
+  };
+
   if (loading || authLoading) {
     return (
       <div className="min-h-screen bg-darkbg flex items-center justify-center">
@@ -102,7 +112,7 @@ function App() {
 
   return (
     <div className="min-h-screen bg-darkbg text-slate-200 p-4 font-sans selection:bg-brand-500 selection:text-white pb-20 relative pt-20">
-        <Header />
+        <Header onNavigate={setAppPhase} />
         <AuthModal />
         
         {/* Toast for migration message */}
@@ -120,6 +130,13 @@ function App() {
 
         {appPhase === 'landing' && (
             <LandingPage onStart={() => setAppPhase('onboarding')} />
+        )}
+
+        {appPhase === 'dashboard' && (
+            <Dashboard 
+              onNavigate={setAppPhase} 
+              onContinueSyllabus={handleContinueSyllabus} 
+            />
         )}
 
         {appPhase === 'onboarding' && (
