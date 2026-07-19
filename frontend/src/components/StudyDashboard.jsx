@@ -383,6 +383,7 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         topicId: selectedTopicId,
+                        topicTitle: currentTopicObj?.topicTitle || '',
                         subtopicTitle: title,
                         explanation: section.explanation,
                         learningStyle: style,

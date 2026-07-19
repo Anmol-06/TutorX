@@ -7,3 +7,6 @@ venv/
 .idea/
 .vscode/
 cache/
+node_modules/
+*.db
+.DS_Store

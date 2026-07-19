@@ -62,6 +62,27 @@ API_CALL_DELAY_S = 3.0
 # Maximum retries for Gemini API calls that hit 429 RESOURCE_EXHAUSTED.
 MAX_GEMINI_RETRIES = 3
 
+
+def _topic_slug(topic_title: str) -> str:
+    """
+    Convert a topic title into a safe, compact cache-key component.
+
+    Why: topic_id values (u1_t1, u1_t2, …) are purely positional — any two
+    syllabi whose first topic both decompose as "u1_t1" would collide on the
+    same cache file.  Incorporating a slug of the human-readable topicTitle
+    ensures the key reflects *what the content is*, not just *where it sits*
+    in the tree.
+
+    Strategy: lowercase → strip leading/trailing whitespace → replace every
+    run of non-alphanumeric characters with a single hyphen → truncate to 48
+    chars so filenames stay short on all OSes.
+    """
+    import re as _re
+    slug = topic_title.strip().lower()
+    slug = _re.sub(r'[^a-z0-9]+', '-', slug)
+    slug = slug.strip('-')[:48]
+    return slug or "topic"
+
 def _gemini_call_with_retry(call_fn, *args, **kwargs):
     """
     Synchronous wrapper for any Gemini API call.
@@ -345,6 +366,7 @@ class TopicContentRequest(BaseModel):
 
 class RevoiceRequest(BaseModel):
     topicId: str
+    topicTitle: str  # Required for scoped cache key — must match the title sent to /api/generate-topic-content
     subtopicTitle: str
     explanation: str
     learningStyle: str
@@ -794,7 +816,11 @@ def _validate_quiz(quiz_data: dict) -> bool:
 async def generate_topic_content(request: TopicContentRequest):
     topic_id = request.topicId
     complexity = request.complexityLevel
-    cache_file = f"cache/{topic_id}_{complexity}.json"
+    # Scoped cache key: topic_id + topicTitle slug + complexity.
+    # topic_id alone is only positional (u1_t1, u1_t2, …) and collides
+    # across different syllabi.  The title slug makes the key content-unique.
+    topic_slug = _topic_slug(request.topicTitle)
+    cache_file = f"cache/{topic_id}_{topic_slug}_{complexity}.json"
 
     # Serve from cache if available (Level 1 content is shared across students at the same complexity)
     if os.path.exists(cache_file):
@@ -1259,8 +1285,9 @@ async def revoice_section(request: RevoiceRequest):
     if request.learningStyle == "Standard textbook":
         return {"revoiced_explanation": request.explanation, "exam_callout": None}
 
-    # 2. Check Cache
-    cache_file = f"cache/{request.topicId}_{request.complexityLevel}.json"
+    # 2. Check Cache — same scoped key used by /api/generate-topic-content
+    topic_slug = _topic_slug(request.topicTitle)
+    cache_file = f"cache/{request.topicId}_{topic_slug}_{request.complexityLevel}.json"
     if os.path.exists(cache_file):
         try:
             with open(cache_file, "r") as f:
