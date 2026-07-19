@@ -3,11 +3,16 @@ import OnboardingForm from './components/OnboardingForm';
 import SyllabusInput from './components/SyllabusInput';
 import SyllabusTree from './components/SyllabusTree';
 import StudyDashboard from './components/StudyDashboard';
+import StyleGuide from './components/StyleGuide';
 import { getStoredProfile } from './utils/studentProfile';
 import { getSyllabusTree, saveSyllabusTree } from './utils/syllabusStore';
+import Header from './components/Header';
+import AuthModal from './components/AuthModal';
+import { useAuth } from './contexts/AuthContext';
 
 /**
- * App — Three-phase flow:
+ * App — Three-phase flow plus StyleGuide:
+ *  0. "/style-guide" -> StyleGuide
  *  1. "onboarding"  → OnboardingForm
  *  2. "syllabus"    → SyllabusInput + SyllabusTree
  *  3. "study"       → ChatInterface
@@ -72,10 +77,27 @@ function App() {
     setAppPhase('syllabus');
   };
 
+  const { toastMessage } = useAuth();
+
   if (loading) return null;
 
+  if (window.location.pathname === '/style-guide') {
+    return <StyleGuide />;
+  }
+
   return (
-    <div className="min-h-screen bg-darkbg text-slate-200 p-4 font-sans selection:bg-brand-500 selection:text-white pb-20">
+    <div className="min-h-screen bg-darkbg text-slate-200 p-4 font-sans selection:bg-brand-500 selection:text-white pb-20 relative pt-20">
+        <Header />
+        <AuthModal />
+        
+        {/* Toast for migration message */}
+        {toastMessage && (
+          <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-brand-500/90 backdrop-blur-md text-white px-6 py-3 rounded-full shadow-lg border border-brand-400/50 flex items-center gap-2 animate-in slide-in-from-bottom-5">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+            <span className="font-medium text-sm">{toastMessage}</span>
+          </div>
+        )}
+
         <div className="fixed inset-0 z-[-1] overflow-hidden pointer-events-none">
             <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] rounded-full bg-brand-600/20 blur-[120px]"></div>
             <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] rounded-full bg-blue-600/20 blur-[120px]"></div>

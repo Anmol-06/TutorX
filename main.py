@@ -2,6 +2,7 @@ import os
 import json
 import re
 import asyncio
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -13,15 +14,36 @@ from google.genai import types
 
 load_dotenv()
 
-app = FastAPI(title="TutorX API", description="Adaptive educational concept sandbox")
+# Auth imports — database and router
+from auth.database import create_all_tables
+from auth.routes import router as auth_router
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Create DB tables on startup; nothing special needed on shutdown."""
+    await create_all_tables()
+    yield
+
+app = FastAPI(
+    title="TutorX API",
+    description="Adaptive educational concept sandbox",
+    lifespan=lifespan,
+)
+
+# NOTE: allow_origins=["*"] with allow_credentials=True is invalid per the
+# Fetch spec — browsers silently drop credentials on wildcard origins.
+# We specify the Vite dev server explicitly so cookies are actually sent.
+_FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[_FRONTEND_URL],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Mount auth routes under /api/auth/*
+app.include_router(auth_router)
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY and GEMINI_API_KEY != "your_key_here" else genai.Client()

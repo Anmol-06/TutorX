@@ -1,11 +1,107 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+@theme {
+  --color-base: #0A0D14;
+  --color-elevated: #11151F;
+  --color-glass: rgba(255,255,255,0.04);
+  --color-glass-border: rgba(255,255,255,0.08);
+  --color-primary-400: #818CF8;
+  --color-primary-500: #6366F1;
+  --color-primary-600: #4F46E5;
+  --color-accent-warm: #F59E0B;
+  --color-success: #10B981;
+  --color-danger: #F43F5E;
+  --color-text-primary: #E7E9EE;
+  --color-text-muted: #8B93A7;
+  --color-subtle: rgba(255,255,255,0.08);
+
+  /* Legacy brand colors to support existing pages */
+  --color-brand-50: #f0fdfa;
+  --color-brand-100: #ccfbf1;
+  --color-brand-400: #2dd4bf;
+  --color-brand-500: #14b8a6;
+  --color-brand-600: #0d9488;
+  --color-brand-900: #134e4a;
+  --color-darkbg: #0f172a;
+  --color-cardbg: #1e293b;
+
+  --font-sans: 'Inter', sans-serif;
+  --font-display: 'Space Grotesk', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-full: 9999px;
+
+  --shadow-soft: 0 8px 30px rgba(0,0,0,0.4);
+}
+
+@layer base {
+  body {
+    background-color: var(--color-base);
+    color: var(--color-text-primary);
+    font-family: var(--font-sans);
+  }
+}
+
+@layer utilities {
+  .text-h1 {
+    font-family: var(--font-display);
+    font-size: 56px;
+    line-height: 1.1;
+  }
+  .text-h2 {
+    font-size: 40px;
+    line-height: 1.15;
+  }
+  .text-h3 {
+    font-size: 28px;
+    line-height: 1.2;
+  }
+  .text-h4 {
+    font-size: 20px;
+    line-height: 1.3;
+  }
+  .text-body {
+    font-size: 16px;
+    line-height: 1.6;
+  }
+  .text-small {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .text-caption {
+    font-size: 12px;
+    line-height: 1.4;
+  }
+}
 
 .glass-panel {
     background: rgba(30, 41, 59, 0.4);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
+}
+
+@keyframes aurora-1 {
+  0% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(15%, 20%) scale(1.2); }
+  66% { transform: translate(-10%, 15%) scale(0.85); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+
+@keyframes aurora-2 {
+  0% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(-20%, 15%) scale(1.2); }
+  66% { transform: translate(15%, -10%) scale(0.85); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+
+.animate-aurora-1 {
+  animation: aurora-1 18s ease-in-out infinite alternate;
+}
+
+.animate-aurora-2 {
+  animation: aurora-2 22s ease-in-out infinite alternate;
 }
 
 .animate-blink {
