@@ -1,32 +1,54 @@
-# TutorX — AI-Powered Adaptive Learning Platform
+<div align="center">
+  <h1>🚀 TutorX</h1>
+  <h3>AI-Powered Adaptive Learning Platform & Concept Sandbox</h3>
+  
+  <p>
+    TutorX is a state-of-the-art, full-stack AI educational web app that delivers personalized, textbook-depth lessons on any topic. It decomposes syllabi into structured topic trees and generates rich explanations tailored to each student's specific learning style.
+  </p>
 
-TutorX is a full-stack AI educational web app that delivers personalized, textbook-depth lessons on any topic. It uses Google Gemini to decompose syllabi into structured topic trees, generate rich explanations with diagrams, mnemonics, quizzes, and comparison tables, and re-voice content into different learning styles — all tailored to each student's profile.
-
-## Features
-
-- **Student Profile Intake** — Multi-step onboarding captures grade level, subject, prior knowledge, strengths/weaknesses, delivery style, and language.
-- **Syllabus Decomposition** — Breaks down custom topics or pasted multi-unit syllabi into structured unit → topic → subtopic trees with complexity estimation.
-- **Deep Content Generation** — Each subtopic gets a full lesson: multi-paragraph explanation, key terms, equations (LaTeX), Mermaid diagrams, Wikimedia reference images, mnemonics, comparison tables, and quizzes.
-- **Learning Style Re-voicing** — Switch between *Standard Textbook*, *Gen Z Slang*, *Explain Like I'm 5*, and *Exam-focused* styles on any section, preserving all factual content.
-- **Real-Time Streaming** — Progressive rendering via Server-Sent Events (SSE).
-- **Interactive Quizzes** — Auto-generated multiple-choice questions with explanations.
-- **Text-to-Speech** — Listen to explanations with a single click.
-- **Auth System** — Email/password registration with email verification, Google OAuth, session cookies (httpOnly, SameSite=Lax).
-- **Guest-to-Account Migration** — Seamlessly migrates localStorage data to the database on first login.
-- **Security Hardened** — Rate limiting, security headers (HSTS, X-Frame-Options, CSP), XSS sanitization, strong password policy, OAuth CSRF protection.
+  <p>
+    <a href="http://tutorx-env.eba-ckfskryp.ap-south-1.elasticbeanstalk.com/" target="_blank">
+      <img src="https://img.shields.io/badge/Live_Demo-TutorX-0078D4?style=for-the-badge&logo=amazon-aws" alt="Live Demo" />
+    </a>
+  </p>
+  
+  <div>
+    <img src="https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB" alt="React" />
+    <img src="https://img.shields.io/badge/Vite-B73BFE?style=for-the-badge&logo=vite&logoColor=FFD62E" alt="Vite" />
+    <img src="https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white" alt="Tailwind" />
+    <img src="https://img.shields.io/badge/FastAPI-005571?style=for-the-badge&logo=fastapi" alt="FastAPI" />
+    <img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python" />
+    <img src="https://img.shields.io/badge/Docker-2CA5E0?style=for-the-badge&logo=docker&logoColor=white" alt="Docker" />
+    <img src="https://img.shields.io/badge/AWS-232F3E?style=for-the-badge&logo=amazon-aws&logoColor=white" alt="AWS" />
+  </div>
+</div>
 
 ---
 
-## Tech Stack
+## ✨ Key Features
 
-| Layer | Technology |
-|---|---|
-| Frontend | React 19, Vite, Tailwind CSS 4 |
-| Backend | FastAPI, Python 3.10 |
-| AI | Google Gemini (gemini-3.1-flash-lite) |
-| Database | SQLite (async via aiosqlite + SQLAlchemy) |
-| Auth | bcrypt, python-jose (JWT), httpOnly cookies |
-| Deployment | Docker, AWS Elastic Beanstalk |
+- 🎯 **Student Profile Intake** — Multi-step onboarding captures grade level, subject, prior knowledge, strengths/weaknesses, delivery style, and language.
+- 🌳 **Syllabus Decomposition** — Breaks down custom topics or pasted multi-unit syllabi into structured `unit → topic → subtopic` trees with complexity estimation using Google Gemini.
+- 📚 **Deep Content Generation** — Each subtopic gets a full lesson: multi-paragraph explanation, key terms, equations (LaTeX), Mermaid diagrams, Wikimedia reference images, mnemonics, comparison tables, and quizzes.
+- 🎭 **Learning Style Re-voicing** — Switch between *Standard Textbook*, *Gen Z Slang*, *Explain Like I'm 5*, and *Exam-focused* styles on any section, preserving all factual content and rendering real-time Markdown.
+- ⚡ **Real-Time Streaming** — Progressive rendering via Server-Sent Events (SSE) for zero-latency UX.
+- 📝 **Interactive Quizzes** — Auto-generated multiple-choice questions with immediate distractor analysis.
+- 🔊 **Text-to-Speech** — Listen to explanations with a single click using the Web Speech API.
+- 🔐 **Robust Authentication** — JWT-based stateless auth, Google OAuth 2.0, bcrypt hashing, and asynchronous email verification via SMTP.
+- 🔄 **Guest-to-Account Migration** — Seamlessly migrates localStorage guest data to the SQLite database on first login.
+
+---
+
+## 🛠️ Tech Stack
+
+| Layer | Technology | Purpose |
+|---|---|---|
+| **Frontend** | React 18, Vite, Tailwind CSS 4 | Rapid component rendering, glassmorphic UI, micro-animations. |
+| **Backend** | FastAPI, Python 3.10 | Asynchronous REST endpoints, SSE streaming. |
+| **AI Engine** | Google Gemini API | Structured JSON generation (`gemini-3.1-flash-lite`). |
+| **Database** | SQLite, SQLAlchemy | Async relational persistence for user accounts and syllabi. |
+| **Auth** | bcrypt, PyJWT | Stateless JWT token auth, secure password hashing, Google OAuth. |
+| **Deployment** | Docker, AWS Elastic Beanstalk | Containerized single-stage production deployment on AWS EC2. |
 
 ---
 
@@ -58,19 +80,16 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 ```
-
 The backend runs on `http://127.0.0.1:8000`.
 
 ### Step 3: Start the Frontend
 
 Open a **new terminal**:
-
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
-
 The frontend runs on `http://localhost:5173`. Vite automatically proxies `/api/*` requests to the backend.
 
 ### Step 4: Open the App
@@ -97,7 +116,6 @@ docker run -p 8000:8000 \
   -e FRONTEND_URL=http://localhost:8000 \
   tutorx-app
 ```
-
 Access the app at `http://localhost:8000`.
 
 ---
@@ -107,32 +125,43 @@ Access the app at `http://localhost:8000`.
 TutorX is deployed on AWS Elastic Beanstalk using the Docker platform.
 
 1. Build the frontend locally: `cd frontend && npm run build && cd ..`
-2. Create the deployment zip: `zip -r tutorx-deploy.zip Dockerfile backend/ frontend/dist/ -x "*.git*" "*node_modules*" "*.venv*" "*__pycache__*" "backend/.env"`
+2. Create the deployment zip: 
+   ```bash
+   zip -r tutorx-deploy.zip Dockerfile backend/ frontend/dist/ -x "*.git*" "*node_modules*" "*.venv*" "*__pycache__*" "backend/.env"
+   ```
 3. Upload & deploy the zip in the Elastic Beanstalk console.
 4. Set environment variables in **Configuration → Software → Environment properties**:
    - `GEMINI_API_KEY`, `JWT_SECRET`, `FRONTEND_URL`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `ENVIRONMENT=production`
 
 ---
 
-## Project Structure
+## 🛡️ Security Architecture
 
-```
+TutorX implements production-grade security measures:
+- **httpOnly session cookies** with SameSite=Lax (XSS-safe, no tokens in localStorage).
+- **bcrypt password hashing** with timing-attack protection on login.
+- **Strong password policy** (8+ chars, uppercase, lowercase, digit, special character).
+- **Security headers** — X-Frame-Options, HSTS, X-Content-Type-Options, CSP, Referrer-Policy.
+- **Rate limiting** via `slowapi` to prevent DDoS and API quota drains.
+- **XSS sanitization** on all LLM-generated content before DOM insertion.
+- **OAuth CSRF protection** via cryptographic state parameter.
+
+---
+
+## 📂 Project Structure
+
+```text
 TutorX/
 ├── Dockerfile
 ├── README.md
-├── .gitignore
 ├── backend/
 │   ├── main.py              # FastAPI app, Gemini API, content generation pipeline
-│   ├── requirements.txt
-│   ├── .env.example          # Template for environment variables
 │   └── auth/
 │       ├── database.py       # Async SQLAlchemy engine
 │       ├── models.py         # User, StudentProfile, SyllabusTree ORM models
 │       ├── schemas.py        # Pydantic request/response schemas
 │       ├── routes.py         # All /api/auth/* endpoints
-│       ├── security.py       # JWT + bcrypt helpers
-│       ├── dependencies.py   # FastAPI auth dependencies
-│       └── email.py          # SMTP email verification
+│       └── security.py       # JWT + bcrypt helpers
 └── frontend/
     ├── package.json
     ├── vite.config.js
@@ -140,39 +169,11 @@ TutorX/
         ├── App.jsx
         ├── index.css
         ├── contexts/AuthContext.jsx
-        └── components/
-            ├── LandingPage.jsx
-            ├── Header.jsx
-            ├── AuthModal.jsx
-            ├── ProfileForm.jsx
-            ├── SyllabusInput.jsx
-            ├── StudyDashboard.jsx
-            ├── TopicContentView.jsx
-            ├── ChatInterface.jsx
-            ├── Dashboard.jsx
-            └── VerifyEmail.jsx
+        └── components/       # React UI Components
 ```
 
 ---
 
-## Security
-
-TutorX implements production-grade security measures:
-
-- **httpOnly session cookies** with SameSite=Lax (XSS-safe, no tokens in localStorage)
-- **bcrypt password hashing** with timing-attack protection on login
-- **Strong password policy** (8+ chars, uppercase, lowercase, digit, special character)
-- **Security headers** — X-Frame-Options, HSTS, X-Content-Type-Options, Referrer-Policy, Permissions-Policy
-- **Rate limiting** via slowapi
-- **XSS sanitization** on all LLM-generated content before DOM insertion
-- **OAuth CSRF protection** via cryptographic state parameter
-- **Input validation** with max-length constraints on all user-facing fields
-- **API docs disabled in production** (`/docs` and `/redoc` are hidden)
-- **Generic error messages** — never reveals whether an email exists or specific failure reasons
-
----
-
-## License
-
-This project is for educational purposes.
-
+<div align="center">
+  <i>Built with ❤️ for IBM SkillsBuild Gen AI & Cloud Computing Internship</i>
+</div>
