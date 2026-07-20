@@ -8,6 +8,8 @@ import { BookOpen, Plus, LogOut, Settings, User, ArrowRight, BookMarked, X, Load
 const Dashboard = ({ onNavigate, onContinueSyllabus }) => {
   const { user, logout } = useAuth();
   const [syllabi, setSyllabi] = useState([]);
+  const [isFetching, setIsFetching] = useState(true);
+  const [fetchError, setFetchError] = useState(null);
   
   // Password change state
   const [isChangingPassword, setIsChangingPassword] = useState(false);
@@ -20,25 +22,38 @@ const Dashboard = ({ onNavigate, onContinueSyllabus }) => {
   useEffect(() => {
     let isMounted = true;
     const fetchSyllabi = async () => {
-      if (user) {
-        try {
-          const res = await fetch('/api/auth/me/syllabus');
-          if (res.ok) {
-            const data = await res.json();
-            // Data is Array of { subject, tree_json, saved_at }
-            // Parse tree_json and format like the old syllabus store
-            const parsed = data.map(s => ({
+      if (!user) {
+        setIsFetching(false);
+        return;
+      }
+      setIsFetching(true);
+      setFetchError(null);
+      try {
+        const res = await fetch('/api/auth/me/syllabus');
+        if (res.ok) {
+          const data = await res.json();
+          // Data is Array of { subject, tree_json, saved_at }
+          // Parse tree_json and format like the old syllabus store
+          const parsed = data
+            .filter(s => s.tree_json && s.tree_json !== '{}')
+            .map(s => ({
               subject: s.subject,
               tree: JSON.parse(s.tree_json),
               savedAt: s.saved_at
             }));
-            // Sort by savedAt descending
-            parsed.sort((a, b) => new Date(b.savedAt) - new Date(a.savedAt));
-            if (isMounted) setSyllabi(parsed);
-          }
-        } catch (err) {
-          console.error("Failed to load syllabi", err);
+          // Sort by savedAt descending
+          parsed.sort((a, b) => new Date(b.savedAt) - new Date(a.savedAt));
+          if (isMounted) setSyllabi(parsed);
+        } else {
+          const errText = await res.text();
+          console.error('Failed to load syllabi:', res.status, errText);
+          if (isMounted) setFetchError(`Error ${res.status}: Could not load your syllabi.`);
         }
+      } catch (err) {
+        console.error("Failed to load syllabi", err);
+        if (isMounted) setFetchError("Network error. Could not load your syllabi.");
+      } finally {
+        if (isMounted) setIsFetching(false);
       }
     };
     fetchSyllabi();
@@ -117,7 +132,16 @@ const Dashboard = ({ onNavigate, onContinueSyllabus }) => {
             </Button>
           </div>
 
-          {syllabi.length === 0 ? (
+          {isFetching ? (
+            <div className="flex justify-center items-center py-16">
+              <Loader2 className="w-8 h-8 animate-spin text-brand-400" />
+            </div>
+          ) : fetchError ? (
+            <GlassCard className="p-6 border-danger/20 bg-danger/5">
+              <p className="text-danger text-sm">{fetchError}</p>
+              <p className="text-slate-400 text-xs mt-1">Please refresh the page or try again.</p>
+            </GlassCard>
+          ) : syllabi.length === 0 ? (
             <GlassCard className="p-8 text-center border-dashed border-slate-700/50 bg-slate-800/20">
               <BookMarked className="w-12 h-12 text-slate-500 mx-auto mb-4" />
               <h3 className="text-lg font-medium text-white mb-2">No active syllabi</h3>

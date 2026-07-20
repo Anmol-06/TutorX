@@ -98,12 +98,10 @@ function App() {
 
   const handleDecomposed = async (tree) => {
     setSyllabusTree(tree);
-    // Persist the master syllabus map locally only if logged in
+    // Persist to backend database only if logged in
     if (profile && user) {
-      saveSyllabusTree(user.id, profile.subject, tree);
-      
       try {
-        await fetch('/api/auth/me/syllabus', {
+        const res = await fetch('/api/auth/me/syllabus', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -111,8 +109,14 @@ function App() {
             tree: tree
           }),
         });
+        if (!res.ok) {
+          const err = await res.text();
+          console.error(`Failed to save syllabus to backend (HTTP ${res.status}):`, err);
+        } else {
+          console.log('[TutorX] Syllabus saved to backend for subject:', profile.subject);
+        }
       } catch (err) {
-        console.error("Failed to sync syllabus to backend", err);
+        console.error("Network error saving syllabus to backend:", err);
       }
     }
   };
