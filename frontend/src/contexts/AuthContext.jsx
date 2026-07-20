@@ -12,10 +12,11 @@ const getAllGuestSyllabusTrees = () => {
       try {
         const parts = key.split('_');
         if (parts.length >= 4) {
-            const subject = parts.slice(3).join('_');
             const data = JSON.parse(localStorage.getItem(key));
             if (data && data.tree) {
-                trees.push({ subject, tree: data.tree });
+                // Prefer the true subject name from the payload if it exists, fallback to the key parsing
+                const subject = data.subject || parts.slice(3).join('_');
+                trees.push({ subject, tree: data.tree, key });
             }
         }
       } catch (e) {
@@ -97,6 +98,10 @@ export const AuthProvider = ({ children }) => {
           // Safeguard: ONLY clear guest profile if something was ACTUALLY migrated.
           // If backend returned "skipped (account already has data)", do NOT touch localStorage.
           localStorage.removeItem('tutorx_student_profile');
+          // Also clear any migrated guest syllabus trees to prevent repeated migration attempts
+          syllabus_trees.forEach(t => {
+            if (t.key) localStorage.removeItem(t.key);
+          });
           setToastMessage("Your progress has been saved to your account");
           setTimeout(() => setToastMessage(null), 5000);
         }
@@ -114,7 +119,12 @@ export const AuthProvider = ({ children }) => {
         if (response.ok) {
           const data = await response.json();
           setUser(data.user);
-          // Sync existing DB data to localStorage BEFORE completing load
+          
+          // First migrate any guest data (critical for users who just verified email and bypassed login())
+          await migrateGuestData();
+          
+          // Then sync DB data to localStorage BEFORE completing load
+          // We refetch the API here or rely on the fact that syncDbToLocal makes its own /syllabus fetch
           await syncDbToLocal(data.user, data.profile);
         } else {
           setUser(null); // Guest state

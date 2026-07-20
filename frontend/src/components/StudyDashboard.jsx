@@ -7,9 +7,9 @@ import Button from './ui/Button';
 
 export default function StudyDashboard({ profile, syllabusTree, onEditProfile, onBackToSyllabus }) {
     // Flatten tree into a list of topics for the sidebar
-    const allTopics = syllabusTree.units.flatMap(u => 
-        u.topics.map(t => ({ ...t, unitTitle: u.unitTitle }))
-    );
+    const allTopics = syllabusTree?.units?.flatMap(u => 
+        u.topics?.map(t => ({ ...t, unitTitle: u.unitTitle })) || []
+    ) || [];
 
     const [selectedTopicId, setSelectedTopicId] = useState(allTopics[0]?.topicId || null);
     
@@ -457,7 +457,7 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
                     </Button>
                 </div>
                 <div className="flex-1 overflow-y-auto p-3 space-y-4">
-                    {syllabusTree.units.map((unit) => (
+                    {syllabusTree?.units?.map((unit) => (
                         <div key={unit.unitId} className="space-y-1">
                             <div className="text-xs font-mono font-semibold text-text-muted uppercase tracking-wider px-2 mb-2">
                                 {unit.unitTitle}
