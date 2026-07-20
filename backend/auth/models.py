@@ -93,6 +93,7 @@ class SyllabusTree(Base):
     subject: Mapped[str] = mapped_column(String(255), nullable=False)
     # Full tree JSON stored as text; parsed in/out by the routes
     tree_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
     __table_args__ = (
         UniqueConstraint("user_id", "subject", name="uq_user_subject"),

@@ -119,35 +119,9 @@ class SyllabusTreeCreateRequest(BaseModel):
     tree: dict[str, Any]
 
 
-# ---------------------------------------------------------------------------
-# Guest data migration
-# ---------------------------------------------------------------------------
-
-class GuestProfilePayload(BaseModel):
-    """Mirrors the localStorage studentProfile shape."""
-    gradeLevel: str | None = Field(default=None, max_length=100)
-    subject: str | None = Field(default=None, max_length=255)
-    topic: str | None = Field(default=None, max_length=255)
-    priorKnowledgeLevel: str | None = Field(default=None, max_length=100)
-    strengthWeaknessNotes: str | None = Field(default=None, max_length=2000)
-    learningStyle: str | None = Field(default=None, max_length=255)
-    language: str | None = Field(default=None, max_length=100)
-
-
-class GuestSyllabusPayload(BaseModel):
-    """A single syllabus tree from localStorage, keyed by subject."""
-    subject: str = Field(..., max_length=255)
-    tree: dict[str, Any]
-
-
-class MigrateGuestDataRequest(BaseModel):
-    profile: GuestProfilePayload | None = None
-    syllabus_trees: list[GuestSyllabusPayload] = Field(default=[], max_length=50)
-
-
 class SyllabusTreeOut(BaseModel):
     subject: str
     tree_json: str
+    saved_at: datetime
 
     model_config = {"from_attributes": True}
-

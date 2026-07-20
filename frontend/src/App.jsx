@@ -34,9 +34,22 @@ function App() {
   useEffect(() => {
     if (authLoading) return;
 
-    const stored = getStoredProfile();
-    if (stored && stored.gradeLevel && stored.subject) {
-      setProfile(stored);
+    if (!user) {
+      // Force scrub localStorage if they are not logged in (guest)
+      localStorage.removeItem('tutorx_student_profile');
+      const keysToRemove = [];
+      for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith('tutorx_syllabus_')) {
+              keysToRemove.push(key);
+          }
+      }
+      keysToRemove.forEach(k => localStorage.removeItem(k));
+    } else {
+      const stored = getStoredProfile();
+      if (stored && stored.gradeLevel && stored.subject) {
+        setProfile(stored);
+      }
     }
     
     // Only run this initial routing logic if we are still deciding where to land
@@ -63,6 +76,8 @@ function App() {
     setConfirmedTree(null);
     
     if (user) {
+      // ONLY save to persistent storage if logged in
+      saveProfile(p);
       try {
         await fetch('/api/auth/me/profile', {
           method: 'PUT',
@@ -79,24 +94,21 @@ function App() {
 
   const handleDecomposed = async (tree) => {
     setSyllabusTree(tree);
-    // Persist the master syllabus map locally
-    if (profile) {
-      saveSyllabusTree(profile.studentId, profile.subject, tree);
+    // Persist the master syllabus map locally only if logged in
+    if (profile && user) {
+      saveSyllabusTree(user.id, profile.subject, tree);
       
-      // Also persist to backend if logged in
-      if (user) {
-        try {
-          await fetch('/api/auth/me/syllabus', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              subject: profile.subject,
-              tree: tree
-            }),
-          });
-        } catch (err) {
-          console.error("Failed to sync syllabus to backend", err);
-        }
+      try {
+        await fetch('/api/auth/me/syllabus', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            subject: profile.subject,
+            tree: tree
+          }),
+        });
+      } catch (err) {
+        console.error("Failed to sync syllabus to backend", err);
       }
     }
   };
@@ -119,10 +131,22 @@ function App() {
   };
 
   const handleContinueSyllabus = (syl) => {
-    // Update profile subject if they picked a different syllabus
-    if (profile && syl.subject !== profile.subject) {
-      setProfile({ ...profile, subject: syl.subject });
+    // Ensure profile exists. If null (due to state race conditions), create a fallback.
+    let currentProfile = profile;
+    if (!currentProfile) {
+      currentProfile = {
+        studentId: user?.id,
+        gradeLevel: 'Not specified',
+        subject: syl.subject,
+        topic: 'Not specified',
+        learningStyle: 'Standard textbook',
+        language: 'English'
+      };
+    } else if (syl.subject !== currentProfile.subject) {
+      currentProfile = { ...currentProfile, subject: syl.subject };
     }
+    
+    setProfile(currentProfile);
     setSyllabusTree(syl.tree);
     setConfirmedTree(syl.tree); // Skip tree review if they are continuing
     setAppPhase('study');

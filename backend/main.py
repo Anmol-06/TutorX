@@ -125,12 +125,7 @@ def _topic_slug(topic_title: str) -> str:
 def _gemini_call_with_retry(call_fn, *args, **kwargs):
     """
     Synchronous wrapper for any Gemini API call.
-    On 429 RESOURCE_EXHAUSTED, parses the retryDelay from the error body
-    and sleeps before retrying (up to MAX_GEMINI_RETRIES times).
-    On any other exception, raises immediately after MAX_GEMINI_RETRIES attempts.
-
-    Applies to ALL Gemini calls in the pipeline: text gen, classification,
-    diagram gen, and vision scoring — so the same backoff handles every path.
+    On 429 RESOURCE_EXHAUSTED, or 5xx server errors, sleep and retry.
     """
     import time
     last_exc = None
@@ -140,18 +135,26 @@ def _gemini_call_with_retry(call_fn, *args, **kwargs):
         except Exception as e:
             last_exc = e
             err_str = str(e)
-            if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+            
+            # Check for transient errors that warrant a retry
+            is_transient = any(x in err_str for x in [
+                "429", "RESOURCE_EXHAUSTED", "500", "502", "503", "504", 
+                "Error in input stream", "Internal Server Error",
+                "Expecting value", "JSONDecodeError"
+            ])
+            
+            if is_transient:
                 # Parse retryDelay from the error message (e.g. 'retryDelay: \'27s\'').
                 # Fall back to an exponential backoff if not parseable.
                 import re as _re
                 match = _re.search(r"retry(?:Delay|_delay)[^\d]*(\d+(?:\.\d+)?)", err_str, _re.IGNORECASE)
                 delay = float(match.group(1)) if match else (30 * (2 ** attempt))
                 delay = min(delay + 2, 120)  # add 2s buffer, cap at 2 min
-                print(f"  [RATE LIMIT] 429 on attempt {attempt+1}/{MAX_GEMINI_RETRIES+1} — sleeping {delay:.1f}s before retry")
+                print(f"  [API ERROR] Transient error on attempt {attempt+1}/{MAX_GEMINI_RETRIES+1} — sleeping {delay:.1f}s before retry. (Error: {err_str[:60]})")
                 if attempt < MAX_GEMINI_RETRIES:
                     time.sleep(delay)
                     continue
-            # Non-429 error or retries exhausted — bubble up
+            # Non-transient error or retries exhausted — bubble up
             raise last_exc
     raise last_exc
 
@@ -202,7 +205,15 @@ async def explain_concept(request: ExplainRequest):
         
         yield "data: [DONE]\n\n"
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+    return StreamingResponse(
+        event_stream(), 
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no"
+        }
+    )
 
 # ---------------------------------------------------------------------------
 # /api/quiz — Structured quiz generation
@@ -907,12 +918,21 @@ async def generate_topic_content(request: TopicContentRequest):
 
                 prompt += "\nOutput strictly as the requested JSON schema."
 
-                # Call LLM and append result
-                # Note: To avoid blocking the async loop, we'd normally run this in a threadpool, 
-                # but Gemini API calls are okay to block briefly in this prototype
+                # Call LLM and append result with keep-alive heartbeats
                 import asyncio
                 loop = asyncio.get_event_loop()
-                section_data = await loop.run_in_executor(None, _call_subtopic_llm, prompt)
+                
+                llm_task = loop.run_in_executor(None, _call_subtopic_llm, prompt)
+                
+                # Keep-alive loop: yield SSE comments while waiting for the LLM task
+                while not llm_task.done():
+                    # Wait for 15 seconds or until task completes
+                    done, pending = await asyncio.wait([llm_task], timeout=15.0)
+                    if not done:
+                        # Yield an SSE comment to keep AWS ALB and Nginx connection alive
+                        yield ": keepalive\n\n"
+                
+                section_data = llm_task.result()
                 await asyncio.sleep(API_CALL_DELAY_S)  # inter-call delay: avoid RPM burst
                 
                 # --- STAGE 4: VISUALS ORCHESTRATION ---
@@ -1118,7 +1138,15 @@ async def generate_topic_content(request: TopicContentRequest):
             
         yield "data: [DONE]\n\n"
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+    return StreamingResponse(
+        event_stream(), 
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no"
+        }
+    )
 
 
 @app.post("/api/generate-mnemonic")

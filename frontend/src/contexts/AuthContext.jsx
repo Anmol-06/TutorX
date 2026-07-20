@@ -2,30 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { getStoredProfile, saveProfile } from '../utils/studentProfile';
 import { saveSyllabusTree } from '../utils/syllabusStore';
 
-// Helper function to extract all syllabus trees from localStorage
-const getAllGuestSyllabusTrees = () => {
-  const trees = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key && key.startsWith('tutorx_syllabus_')) {
-      // Key format: tutorx_syllabus_{studentId}_{subject}
-      try {
-        const parts = key.split('_');
-        if (parts.length >= 4) {
-            const data = JSON.parse(localStorage.getItem(key));
-            if (data && data.tree) {
-                // Prefer the true subject name from the payload if it exists, fallback to the key parsing
-                const subject = data.subject || parts.slice(3).join('_');
-                trees.push({ subject, tree: data.tree, key });
-            }
-        }
-      } catch (e) {
-        console.error("Error parsing syllabus from local storage", e);
-      }
-    }
-  }
-  return trees;
-};
+
 
 const AuthContext = createContext();
 
@@ -71,45 +48,7 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  // Helper to hit /api/auth/migrate-guest-data
-  const migrateGuestData = async () => {
-    try {
-      const profile = getStoredProfile();
-      const syllabus_trees = getAllGuestSyllabusTrees();
-      
-      // If there is no data to migrate, just return
-      if (!profile && syllabus_trees.length === 0) return;
 
-      const response = await fetch('/api/auth/migrate-guest-data', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          profile: profile || null,
-          syllabus_trees: syllabus_trees,
-        }),
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        const parts = (data.message || '').replace('Migration complete: ', '').split(', ');
-        const migratedSomething = parts.some(p => !p.includes('skipped') && p.trim() !== 'nothing to migrate');
-        
-        if (migratedSomething) {
-          // Safeguard: ONLY clear guest profile if something was ACTUALLY migrated.
-          // If backend returned "skipped (account already has data)", do NOT touch localStorage.
-          localStorage.removeItem('tutorx_student_profile');
-          // Also clear any migrated guest syllabus trees to prevent repeated migration attempts
-          syllabus_trees.forEach(t => {
-            if (t.key) localStorage.removeItem(t.key);
-          });
-          setToastMessage("Your progress has been saved to your account");
-          setTimeout(() => setToastMessage(null), 5000);
-        }
-      }
-    } catch (err) {
-      console.error("Migration failed:", err);
-    }
-  };
 
   // Fetch /api/auth/me on mount
   useEffect(() => {
@@ -120,10 +59,7 @@ export const AuthProvider = ({ children }) => {
           const data = await response.json();
           setUser(data.user);
           
-          // First migrate any guest data (critical for users who just verified email and bypassed login())
-          await migrateGuestData();
-          
-          // Then sync DB data to localStorage BEFORE completing load
+          // Sync DB data to localStorage BEFORE completing load
           // We refetch the API here or rely on the fact that syncDbToLocal makes its own /syllabus fetch
           await syncDbToLocal(data.user, data.profile);
         } else {
@@ -151,7 +87,6 @@ export const AuthProvider = ({ children }) => {
       const data = await response.json();
       setUser(data.user);
       await syncDbToLocal(data.user, data.profile);
-      await migrateGuestData();
       setIsAuthModalOpen(false);
       return { success: true };
     } else {
@@ -180,6 +115,16 @@ export const AuthProvider = ({ children }) => {
     await fetch('/api/auth/logout', { method: 'POST' });
     setUser(null);
     localStorage.removeItem('tutorx_student_profile');
+    
+    // Clear all syllabus trees from local storage to prevent cross-account contamination
+    const keysToRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith('tutorx_syllabus_')) {
+            keysToRemove.push(key);
+        }
+    }
+    keysToRemove.forEach(k => localStorage.removeItem(k));
   };
 
   const openAuthModal = () => setIsAuthModalOpen(true);

@@ -176,14 +176,18 @@ export default function StudyDashboard({ profile, syllabusTree, onEditProfile, o
                                             ...prev,
                                             [topicId]: {
                                                 status: 'complete',
-                                                sections: data.sections,
-                                                comparison_table: data.comparison_table,
+                                                sections: data.sections || [],
+                                                comparison_table: data.comparison_table || null,
                                                 progress: null
                                             }
                                         };
                                     });
                                 } else if (data.type === 'error') {
-                                    throw new Error(data.message);
+                                    setContentCache(prev => ({
+                                        ...prev,
+                                        [topicId]: { ...prev[topicId], status: 'error', error: data.message }
+                                    }));
+                                    break;
                                 }
                             } catch (e) {
                                 console.error('Error parsing JSON chunk:', e);

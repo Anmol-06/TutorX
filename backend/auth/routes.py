@@ -8,8 +8,7 @@ Endpoints:
   GET  /api/auth/me                 — returns current user + profile, 401 if no session
   GET  /api/auth/google/authorize   — returns Google OAuth consent URL
   GET  /api/auth/google/callback    — exchanges code, creates/logs in user
-  POST /api/auth/migrate-guest-data — writes localStorage data to DB (auth required,
-                                       no-op if user already has data)
+  GET  /api/auth/google/callback    — exchanges code, creates/logs in user
 """
 import json
 import os
@@ -30,7 +29,6 @@ from auth.schemas import (
     LoginRequest,
     MeResponse,
     MessageResponse,
-    MigrateGuestDataRequest,
     ProfileOut,
     RegisterRequest,
     SyllabusTreeOut,
@@ -483,79 +481,3 @@ async def google_callback(
     _set_session_cookie(redirect_resp, user.id)
 
     return redirect_resp
-
-
-# ---------------------------------------------------------------------------
-# POST /api/auth/migrate-guest-data
-# ---------------------------------------------------------------------------
-
-@router.post("/migrate-guest-data", response_model=MessageResponse)
-async def migrate_guest_data(
-    body: MigrateGuestDataRequest,
-    user: User = Depends(get_required_user),
-    db: AsyncSession = Depends(get_db),
-) -> MessageResponse:
-    """
-    Write guest localStorage data into the authenticated user's DB rows.
-    Only migrates if the target rows are still empty — never overwrites
-    existing account data with guest data.
-    """
-    changes: list[str] = []
-
-    # --- Migrate profile ---
-    if body.profile is not None:
-        result = await db.execute(
-            select(StudentProfile).where(StudentProfile.user_id == user.id)
-        )
-        profile = result.scalar_one_or_none()
-
-        profile_is_empty = profile is None or all(
-            getattr(profile, f) is None
-            for f in ("grade_level", "subject", "topic", "prior_knowledge_level")
-        )
-
-        if profile_is_empty:
-            if profile is None:
-                profile = StudentProfile(user_id=user.id)
-                db.add(profile)
-
-            profile.grade_level = body.profile.gradeLevel
-            profile.subject = body.profile.subject
-            profile.topic = body.profile.topic
-            profile.prior_knowledge_level = body.profile.priorKnowledgeLevel
-            profile.strength_weakness_notes = body.profile.strengthWeaknessNotes
-            profile.learning_style = body.profile.learningStyle
-            profile.language = body.profile.language
-            profile.last_updated = datetime.now(timezone.utc)
-            changes.append("profile")
-        else:
-            changes.append("profile skipped (account already has data)")
-
-    # --- Migrate syllabus trees ---
-    for tree_payload in body.syllabus_trees:
-        result = await db.execute(
-            select(SyllabusTree).where(
-                SyllabusTree.user_id == user.id,
-                SyllabusTree.subject == tree_payload.subject,
-            )
-        )
-        existing_tree = result.scalar_one_or_none()
-
-        tree_is_empty = existing_tree is None or existing_tree.tree_json in ("{}", "")
-
-        if tree_is_empty:
-            if existing_tree is None:
-                existing_tree = SyllabusTree(
-                    user_id=user.id,
-                    subject=tree_payload.subject,
-                )
-                db.add(existing_tree)
-            existing_tree.tree_json = json.dumps(tree_payload.tree)
-            changes.append(f"syllabus[{tree_payload.subject}]")
-        else:
-            changes.append(f"syllabus[{tree_payload.subject}] skipped (account already has data)")
-
-    await db.commit()
-
-    summary = ", ".join(changes) if changes else "nothing to migrate"
-    return MessageResponse(message=f"Migration complete: {summary}")

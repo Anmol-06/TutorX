@@ -18,10 +18,31 @@ const Dashboard = ({ onNavigate, onContinueSyllabus }) => {
   const [pwdSuccess, setPwdSuccess] = useState(null);
 
   useEffect(() => {
-    if (user) {
-      const stored = getAllSyllabusTrees(user.id);
-      setSyllabi(stored);
-    }
+    let isMounted = true;
+    const fetchSyllabi = async () => {
+      if (user) {
+        try {
+          const res = await fetch('/api/auth/me/syllabus');
+          if (res.ok) {
+            const data = await res.json();
+            // Data is Array of { subject, tree_json, saved_at }
+            // Parse tree_json and format like the old syllabus store
+            const parsed = data.map(s => ({
+              subject: s.subject,
+              tree: JSON.parse(s.tree_json),
+              savedAt: s.saved_at
+            }));
+            // Sort by savedAt descending
+            parsed.sort((a, b) => new Date(b.savedAt) - new Date(a.savedAt));
+            if (isMounted) setSyllabi(parsed);
+          }
+        } catch (err) {
+          console.error("Failed to load syllabi", err);
+        }
+      }
+    };
+    fetchSyllabi();
+    return () => { isMounted = false; };
   }, [user]);
 
   const handleLogout = () => {
