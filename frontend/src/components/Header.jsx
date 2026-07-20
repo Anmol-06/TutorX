@@ -8,11 +8,7 @@ const Header = ({ onNavigate = () => {} }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   const handleLogoClick = () => {
-    if (user) {
-      onNavigate('dashboard');
-    } else {
-      onNavigate('landing');
-    }
+    onNavigate('landing');
   };
 
   return (
@@ -25,8 +21,8 @@ const Header = ({ onNavigate = () => {} }) => {
         </div>
 
         <nav className="hidden md:flex items-center gap-8 absolute left-1/2 -translate-x-1/2">
-          <a href="#features" className="text-sm font-medium text-slate-300 hover:text-white transition-colors">Features</a>
-          <a href="#how-it-works" className="text-sm font-medium text-slate-300 hover:text-white transition-colors">How it Works</a>
+          <a href="#features" onClick={() => onNavigate('landing')} className="text-sm font-medium text-slate-300 hover:text-white transition-colors">Features</a>
+          <a href="#how-it-works" onClick={() => onNavigate('landing')} className="text-sm font-medium text-slate-300 hover:text-white transition-colors">How it Works</a>
         </nav>
 
         <div className="flex items-center gap-4">
@@ -72,8 +68,8 @@ const Header = ({ onNavigate = () => {} }) => {
       {/* Mobile dropdown */}
       {isMenuOpen && (
         <div className="md:hidden absolute top-full left-0 right-0 mt-2 p-4 mx-4 rounded-xl bg-darkbg/95 backdrop-blur-xl border border-glass-border shadow-2xl flex flex-col gap-4 animate-in slide-in-from-top-2">
-          <a href="#features" onClick={() => setIsMenuOpen(false)} className="text-sm font-medium text-slate-300 hover:text-white py-2">Features</a>
-          <a href="#how-it-works" onClick={() => setIsMenuOpen(false)} className="text-sm font-medium text-slate-300 hover:text-white py-2">How it Works</a>
+          <a href="#features" onClick={() => { onNavigate('landing'); setIsMenuOpen(false); }} className="text-sm font-medium text-slate-300 hover:text-white py-2">Features</a>
+          <a href="#how-it-works" onClick={() => { onNavigate('landing'); setIsMenuOpen(false); }} className="text-sm font-medium text-slate-300 hover:text-white py-2">How it Works</a>
           
           <div className="h-px bg-glass-border w-full my-1"></div>
           

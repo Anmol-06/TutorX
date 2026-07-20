@@ -9,6 +9,7 @@ import { getSyllabusTree, saveSyllabusTree } from './utils/syllabusStore';
 import Header from './components/Header';
 import AuthModal from './components/AuthModal';
 import LandingPage from './components/LandingPage';
+import VerifyEmail from './components/VerifyEmail';
 import { useAuth } from './contexts/AuthContext';
 import Dashboard from './components/Dashboard';
 
@@ -56,18 +57,47 @@ function App() {
 
   // --- Phase handlers ---
 
-  const handleOnboardingComplete = (p) => {
+  const handleOnboardingComplete = async (p) => {
     setProfile(p);
     setSyllabusTree(null);
     setConfirmedTree(null);
+    
+    if (user) {
+      try {
+        await fetch('/api/auth/me/profile', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(p),
+        });
+      } catch (err) {
+        console.error("Failed to sync profile to backend", err);
+      }
+    }
+    
     setAppPhase('syllabus');
   };
 
-  const handleDecomposed = (tree) => {
+  const handleDecomposed = async (tree) => {
     setSyllabusTree(tree);
-    // Persist the master syllabus map
+    // Persist the master syllabus map locally
     if (profile) {
       saveSyllabusTree(profile.studentId, profile.subject, tree);
+      
+      // Also persist to backend if logged in
+      if (user) {
+        try {
+          await fetch('/api/auth/me/syllabus', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              subject: profile.subject,
+              tree: tree
+            }),
+          });
+        } catch (err) {
+          console.error("Failed to sync syllabus to backend", err);
+        }
+      }
     }
   };
 
@@ -110,6 +140,15 @@ function App() {
     return <StyleGuide />;
   }
 
+  if (window.location.pathname === '/verify-email') {
+    return <VerifyEmail 
+      onNavigate={setAppPhase} 
+      onVerificationComplete={() => {
+        window.location.href = '/dashboard';
+      }} 
+    />;
+  }
+
   return (
     <div className="min-h-screen bg-darkbg text-slate-200 p-4 font-sans selection:bg-brand-500 selection:text-white pb-20 relative pt-20">
         <Header onNavigate={setAppPhase} />
@@ -140,7 +179,7 @@ function App() {
         )}
 
         {appPhase === 'onboarding' && (
-            <OnboardingForm onComplete={handleOnboardingComplete} />
+            <OnboardingForm onComplete={handleOnboardingComplete} user={user} />
         )}
 
         {appPhase === 'syllabus' && profile && (

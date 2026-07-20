@@ -24,6 +24,7 @@ const AuthModal = () => {
   
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [successMsg, setSuccessMsg] = useState(null);
 
   if (!isAuthModalOpen) return null;
 
@@ -37,6 +38,7 @@ const AuthModal = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
+    setSuccessMsg(null);
     
     const validationError = validate();
     if (validationError) {
@@ -51,6 +53,8 @@ const AuthModal = () => {
       
     if (!result.success) {
       setError(result.error);
+    } else if (mode === 'register') {
+      setSuccessMsg(result.message);
     }
     setLoading(false);
   };
@@ -114,8 +118,16 @@ const AuthModal = () => {
             {error}
           </div>
         )}
+        
+        {successMsg && (
+          <div className="mb-6 p-4 rounded-md bg-success/10 border border-success/20 text-success text-sm flex flex-col items-center text-center">
+            <div className="font-semibold text-lg mb-2">Check your email</div>
+            <div>{successMsg}</div>
+          </div>
+        )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        {!successMsg && (
+          <form onSubmit={handleSubmit} className="space-y-4">
           {mode === 'register' && (
             <div>
               <label className="block text-sm font-medium text-slate-300 mb-1">Name</label>
@@ -169,12 +181,15 @@ const AuthModal = () => {
           </Button>
         </form>
 
+        )}
+
         <div className="mt-6 text-center">
           <button 
             type="button"
             onClick={() => {
               setMode(mode === 'login' ? 'register' : 'login');
               setError(null);
+              setSuccessMsg(null);
             }}
             className="text-sm text-slate-400 hover:text-primary-400 transition-colors"
           >

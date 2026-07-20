@@ -84,3 +84,27 @@ def decode_access_token(token: str) -> str | None:
     except JWTError as e:
         print(f"[AUTH_DEBUG] JWT rejected: {type(e).__name__} - {str(e)}")
         return None
+
+def create_verification_token(email: str, hashed_password: str, name: str | None) -> str:
+    """Create a signed JWT with the user's registration details."""
+    expire = datetime.now(timezone.utc) + timedelta(hours=24)
+    payload = {
+        "email": email,
+        "pwd": hashed_password,
+        "name": name,
+        "exp": expire,
+        "iat": datetime.now(timezone.utc),
+        "type": "verify"
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=ALGORITHM)
+
+def decode_verification_token(token: str) -> dict | None:
+    """Decode and validate a verification JWT."""
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[ALGORITHM])
+        if payload.get("type") != "verify":
+            return None
+        return payload
+    except Exception as e:
+        print(f"[AUTH_DEBUG] Verification JWT rejected: {type(e).__name__} - {str(e)}")
+        return None

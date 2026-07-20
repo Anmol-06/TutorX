@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlencode
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status, BackgroundTasks
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,6 +34,9 @@ from auth.schemas import (
     RegisterRequest,
     SyllabusTreeOut,
     UserOut,
+    ProfileUpdateRequest,
+    SyllabusTreeCreateRequest,
+    ChangePasswordRequest,
 )
 from auth.security import (
     COOKIE_NAME,
@@ -41,7 +44,10 @@ from auth.security import (
     create_access_token,
     hash_password,
     verify_password,
+    create_verification_token,
+    decode_verification_token,
 )
+from auth.email import send_verification_email
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -90,12 +96,12 @@ def _set_session_cookie(response: Response, user_id: str) -> None:
 # POST /api/auth/register
 # ---------------------------------------------------------------------------
 
-@router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+@router.post("/register", response_model=MessageResponse, status_code=status.HTTP_200_OK)
 async def register(
     body: RegisterRequest,
-    response: Response,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
-) -> UserOut:
+) -> MessageResponse:
     # Check for existing email — return same error as login to prevent enumeration
     result = await db.execute(select(User).where(User.email == body.email))
     if result.scalar_one_or_none() is not None:
@@ -104,11 +110,58 @@ async def register(
             detail="An account with this email already exists",
         )
 
+    # Generate verification token
+    hashed_pwd = hash_password(body.password)
+    token = create_verification_token(body.email, hashed_pwd, body.name)
+    
+    # Send email in background
+    await send_verification_email(body.email, token, background_tasks)
+
+    return MessageResponse(message="Verification email sent. Please check your inbox.")
+
+
+# ---------------------------------------------------------------------------
+# POST /api/auth/verify-email
+# ---------------------------------------------------------------------------
+
+@router.post("/verify-email", response_model=UserOut)
+async def verify_email(
+    body: VerifyEmailRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> UserOut:
+    from auth.schemas import VerifyEmailRequest
+    
+    payload = decode_verification_token(body.token)
+    if not payload:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired verification token",
+        )
+    
+    email = payload.get("email")
+    pwd = payload.get("pwd")
+    name = payload.get("name")
+    
+    if not email or not pwd:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid token data",
+        )
+
+    # Check if user already exists
+    result = await db.execute(select(User).where(User.email == email))
+    if result.scalar_one_or_none() is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Account already verified",
+        )
+
     user = User(
-        email=body.email,
-        hashed_password=hash_password(body.password),
-        name=body.name,
-        is_verified=False,
+        email=email,
+        hashed_password=pwd,
+        name=name,
+        is_verified=True,
     )
     db.add(user)
     # Flush to get user.id from the DB before creating the FK-dependent profile
@@ -219,6 +272,95 @@ async def get_my_syllabus(
 
     return [SyllabusTreeOut.model_validate(t) for t in trees]
 
+
+# ---------------------------------------------------------------------------
+# PUT /api/auth/me/password
+# ---------------------------------------------------------------------------
+
+@router.put("/me/password", response_model=MessageResponse)
+async def update_password(
+    body: ChangePasswordRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    if not verify_password(body.old_password, current_user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Incorrect old password",
+        )
+    
+    current_user.hashed_password = hash_password(body.new_password)
+    await db.commit()
+    
+    return MessageResponse(message="Password updated successfully")
+
+
+# ---------------------------------------------------------------------------
+# PUT /api/auth/me/profile
+# ---------------------------------------------------------------------------
+
+@router.put("/me/profile", response_model=ProfileOut)
+async def update_my_profile(
+    body: ProfileUpdateRequest,
+    user: User = Depends(get_required_user),
+    db: AsyncSession = Depends(get_db),
+) -> ProfileOut:
+    result = await db.execute(
+        select(StudentProfile).where(StudentProfile.user_id == user.id)
+    )
+    profile = result.scalar_one_or_none()
+
+    if profile is None:
+        profile = StudentProfile(user_id=user.id)
+        db.add(profile)
+
+    profile.grade_level = body.gradeLevel
+    profile.subject = body.subject
+    profile.topic = body.topic
+    profile.prior_knowledge_level = body.priorKnowledgeLevel
+    profile.strength_weakness_notes = body.strengthWeaknessNotes
+    profile.learning_style = body.learningStyle
+    profile.language = body.language
+    profile.last_updated = datetime.now(timezone.utc)
+
+    await db.commit()
+    await db.refresh(profile)
+
+    return ProfileOut.model_validate(profile)
+
+
+# ---------------------------------------------------------------------------
+# POST /api/auth/me/syllabus
+# ---------------------------------------------------------------------------
+
+@router.post("/me/syllabus", response_model=SyllabusTreeOut)
+async def create_my_syllabus(
+    body: SyllabusTreeCreateRequest,
+    user: User = Depends(get_required_user),
+    db: AsyncSession = Depends(get_db),
+) -> SyllabusTreeOut:
+    result = await db.execute(
+        select(SyllabusTree).where(
+            SyllabusTree.user_id == user.id,
+            SyllabusTree.subject == body.subject,
+        )
+    )
+    existing_tree = result.scalar_one_or_none()
+
+    if existing_tree is None:
+        existing_tree = SyllabusTree(
+            user_id=user.id,
+            subject=body.subject,
+        )
+        db.add(existing_tree)
+    
+    existing_tree.tree_json = json.dumps(body.tree)
+    existing_tree.saved_at = datetime.now(timezone.utc)
+
+    await db.commit()
+    await db.refresh(existing_tree)
+
+    return SyllabusTreeOut.model_validate(existing_tree)
 
 
 # ---------------------------------------------------------------------------

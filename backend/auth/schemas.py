@@ -30,6 +30,13 @@ class LoginRequest(BaseModel):
     email: EmailStr
     password: str
 
+class VerifyEmailRequest(BaseModel):
+    token: str
+
+class ChangePasswordRequest(BaseModel):
+    old_password: str
+    new_password: str
+
 
 # ---------------------------------------------------------------------------
 # Responses
@@ -66,6 +73,25 @@ class MeResponse(BaseModel):
 
 class MessageResponse(BaseModel):
     message: str
+
+
+# ---------------------------------------------------------------------------
+# Updates / Creation
+# ---------------------------------------------------------------------------
+
+class ProfileUpdateRequest(BaseModel):
+    gradeLevel: str | None = None
+    subject: str | None = None
+    topic: str | None = None
+    priorKnowledgeLevel: str | None = None
+    strengthWeaknessNotes: str | None = None
+    learningStyle: str | None = None
+    language: str | None = None
+
+
+class SyllabusTreeCreateRequest(BaseModel):
+    subject: str
+    tree: dict[str, Any]
 
 
 # ---------------------------------------------------------------------------

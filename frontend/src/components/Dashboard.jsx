@@ -3,11 +3,19 @@ import { useAuth } from '../contexts/AuthContext';
 import { getAllSyllabusTrees, saveSyllabusTree } from '../utils/syllabusStore';
 import Button from './ui/Button';
 import GlassCard from './ui/GlassCard';
-import { BookOpen, Plus, LogOut, Settings, User, ArrowRight, BookMarked } from 'lucide-react';
+import { BookOpen, Plus, LogOut, Settings, User, ArrowRight, BookMarked, X, Loader2 } from 'lucide-react';
 
 const Dashboard = ({ onNavigate, onContinueSyllabus }) => {
   const { user, logout } = useAuth();
   const [syllabi, setSyllabi] = useState([]);
+  
+  // Password change state
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [oldPassword, setOldPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [pwdLoading, setPwdLoading] = useState(false);
+  const [pwdError, setPwdError] = useState(null);
+  const [pwdSuccess, setPwdSuccess] = useState(null);
 
   useEffect(() => {
     if (user) {
@@ -25,6 +33,38 @@ const Dashboard = ({ onNavigate, onContinueSyllabus }) => {
   const countTopics = (tree) => {
     if (!tree || !tree.units) return 0;
     return tree.units.reduce((acc, unit) => acc + (unit.topics ? unit.topics.length : 0), 0);
+  };
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    setPwdError(null);
+    setPwdSuccess(null);
+    
+    if (newPassword.length < 8) {
+      setPwdError("New password must be at least 8 characters.");
+      return;
+    }
+
+    setPwdLoading(true);
+    try {
+      const response = await fetch('/api/auth/me/password', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ old_password: oldPassword, new_password: newPassword }),
+      });
+      
+      const data = await response.json();
+      if (response.ok) {
+        setPwdSuccess(data.message);
+        setOldPassword('');
+        setNewPassword('');
+      } else {
+        setPwdError(data.detail || "Failed to change password.");
+      }
+    } catch (err) {
+      setPwdError("Failed to connect to the server.");
+    }
+    setPwdLoading(false);
   };
 
   return (
@@ -130,15 +170,14 @@ const Dashboard = ({ onNavigate, onContinueSyllabus }) => {
                 </div>
               </div>
 
-              {/* TODO: Implement password/email change endpoints in backend */}
               <div className="pt-2">
                 <p className="text-xs text-slate-500 mb-4 uppercase tracking-wider font-semibold">Settings</p>
                 <div className="space-y-3">
-                  <button className="w-full text-left text-sm text-slate-300 hover:text-white transition-colors flex items-center justify-between" disabled>
-                    <span className="opacity-50 cursor-not-allowed" title="Not implemented yet">Change Password</span>
-                  </button>
-                  <button className="w-full text-left text-sm text-slate-300 hover:text-white transition-colors flex items-center justify-between" disabled>
-                    <span className="opacity-50 cursor-not-allowed" title="Not implemented yet">Update Email</span>
+                  <button 
+                    onClick={() => setIsChangingPassword(true)}
+                    className="w-full text-left text-sm text-slate-300 hover:text-white transition-colors flex items-center justify-between"
+                  >
+                    <span>Change Password</span>
                   </button>
                 </div>
               </div>
@@ -151,6 +190,63 @@ const Dashboard = ({ onNavigate, onContinueSyllabus }) => {
           </Button>
         </div>
       </div>
+
+      {isChangingPassword && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <GlassCard className="w-full max-w-sm relative p-6">
+            <button 
+              onClick={() => {
+                setIsChangingPassword(false);
+                setPwdError(null);
+                setPwdSuccess(null);
+                setOldPassword('');
+                setNewPassword('');
+              }}
+              className="absolute top-4 right-4 text-slate-400 hover:text-white transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <h3 className="text-xl font-display font-semibold text-white mb-4">Change Password</h3>
+            
+            {pwdError && (
+              <div className="mb-4 p-3 rounded-md bg-danger/10 border border-danger/20 text-danger text-sm">
+                {pwdError}
+              </div>
+            )}
+            {pwdSuccess && (
+              <div className="mb-4 p-3 rounded-md bg-success/10 border border-success/20 text-success text-sm">
+                {pwdSuccess}
+              </div>
+            )}
+
+            <form onSubmit={handleChangePassword} className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-300 mb-1">Current Password</label>
+                <input 
+                  type="password" 
+                  value={oldPassword}
+                  onChange={e => setOldPassword(e.target.value)}
+                  className="w-full h-10 bg-white/5 border border-glass-border rounded-md px-3 text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-300 mb-1">New Password</label>
+                <input 
+                  type="password" 
+                  value={newPassword}
+                  onChange={e => setNewPassword(e.target.value)}
+                  className="w-full h-10 bg-white/5 border border-glass-border rounded-md px-3 text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
+                  required
+                />
+              </div>
+              <Button type="submit" variant="primary" fullWidth disabled={pwdLoading} className="mt-2">
+                {pwdLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : "Update Password"}
+              </Button>
+            </form>
+          </GlassCard>
+        </div>
+      )}
     </div>
   );
 };

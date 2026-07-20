@@ -4,10 +4,10 @@ import { BookOpen, GraduationCap, Brain, Activity } from 'lucide-react';
 import GlassCard from './ui/GlassCard';
 import Button from './ui/Button';
 
-export default function OnboardingForm({ onComplete }) {
+export default function OnboardingForm({ onComplete, user }) {
     const [step, setStep] = useState(1);
     const [formData, setFormData] = useState({
-        studentId: crypto.randomUUID ? crypto.randomUUID() : 'user_' + Math.floor(Math.random() * 10000000),
+        studentId: user?.id || (crypto.randomUUID ? crypto.randomUUID() : 'user_' + Math.floor(Math.random() * 10000000)),
         gradeLevel: '',
         subject: '',
         topic: '',

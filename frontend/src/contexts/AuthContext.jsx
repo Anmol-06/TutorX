@@ -159,11 +159,7 @@ export const AuthProvider = ({ children }) => {
 
     if (response.ok) {
       const data = await response.json();
-      setUser(data.user);
-      await syncDbToLocal(data.user, data.profile);
-      await migrateGuestData();
-      setIsAuthModalOpen(false);
-      return { success: true };
+      return { success: true, message: data.message };
     } else {
       const err = await response.json();
       return { success: false, error: err.detail || 'Registration failed' };
