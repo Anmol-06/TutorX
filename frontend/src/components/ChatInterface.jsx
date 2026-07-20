@@ -2,8 +2,18 @@ import React, { useState, useRef, useEffect } from 'react';
 import { buildContextBlock } from '../utils/studentProfile';
 import { Volume2, VolumeX, Send, Loader2 } from 'lucide-react';
 
+function escapeHtml(text) {
+    return text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+}
+
 function parseMarkdown(text) {
-    let html = text;
+    // Sanitize first to prevent XSS from raw LLM output
+    let html = escapeHtml(text);
     html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
     html = html.replace(/\*(.*?)\*/g, '<em>$1</em>');
     html = html.replace(/^### (.*$)/gim, '<h3 class="text-xl font-bold mt-4 mb-2">$1</h3>');

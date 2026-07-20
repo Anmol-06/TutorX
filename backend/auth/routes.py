@@ -13,6 +13,7 @@ Endpoints:
 """
 import json
 import os
+import secrets
 from datetime import datetime, timezone
 from urllib.parse import urlencode
 
@@ -37,6 +38,7 @@ from auth.schemas import (
     ProfileUpdateRequest,
     SyllabusTreeCreateRequest,
     ChangePasswordRequest,
+    VerifyEmailRequest,
 )
 from auth.security import (
     COOKIE_NAME,
@@ -63,7 +65,7 @@ GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo"
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
 
 # The OAuth callback must be registered in Google Cloud Console
-GOOGLE_REDIRECT_URI = "http://localhost:8000/api/auth/google/callback"
+GOOGLE_REDIRECT_URI = f"{FRONTEND_URL}/api/auth/google/callback"
 
 # ---------------------------------------------------------------------------
 # Shared helpers
@@ -78,9 +80,6 @@ def _set_session_cookie(response: Response, user_id: str) -> None:
     """Write the signed JWT into an httpOnly, SameSite=Lax cookie."""
     token = create_access_token(user_id)
     is_secure = _ENVIRONMENT == "production"
-    
-    # DEBUG log to see exactly what cookie attributes are being sent
-    print(f"[DEBUG] Setting cookie '{COOKIE_NAME}' | max_age={ACCESS_TOKEN_EXPIRE_DAYS * 24 * 60 * 60} | httponly=True | samesite='lax' | secure={is_secure}")
     
     response.set_cookie(
         key=COOKIE_NAME,
@@ -98,6 +97,7 @@ def _set_session_cookie(response: Response, user_id: str) -> None:
 
 @router.post("/register", response_model=MessageResponse, status_code=status.HTTP_200_OK)
 async def register(
+    request: Request,
     body: RegisterRequest,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
@@ -126,6 +126,7 @@ async def register(
 
 @router.post("/verify-email", response_model=UserOut)
 async def verify_email(
+    request: Request,
     body: VerifyEmailRequest,
     response: Response,
     db: AsyncSession = Depends(get_db),
@@ -184,6 +185,7 @@ async def verify_email(
 
 @router.post("/login", response_model=UserOut)
 async def login(
+    request: Request,
     body: LoginRequest,
     response: Response,
     db: AsyncSession = Depends(get_db),
@@ -382,6 +384,7 @@ async def google_authorize() -> dict:
         "scope": "openid email profile",
         "access_type": "offline",
         "prompt": "select_account",
+        "state": secrets.token_urlsafe(32),
     }
     url = f"{GOOGLE_AUTH_URL}?{urlencode(params)}"
     return {"authorization_url": url}
@@ -418,7 +421,7 @@ async def google_callback(
         if token_resp.status_code != 200:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Google token exchange failed: {token_resp.text}",
+                detail="Google token exchange failed",
             )
         token_data = token_resp.json()
 

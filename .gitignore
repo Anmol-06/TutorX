@@ -1,12 +1,35 @@
+# Secrets
 .env
+backend/.env
+
+# Python
 __pycache__/
 *.pyc
 *.pyo
 venv/
 .venv/
+
+# IDE
 .idea/
 .vscode/
+
+# App data
 cache/
-node_modules/
 *.db
+
+# OS
 .DS_Store
+
+# Node
+node_modules/
+
+# Build & Deploy artifacts
+frontend/dist/
+tutorx-deploy.zip
+*.zip
+
+# Logs
+*.log
+
+# Planning files
+plan.md

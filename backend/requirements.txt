@@ -7,5 +7,7 @@ httpx
 # Auth
 sqlalchemy[asyncio]
 aiosqlite
-passlib[bcrypt]
+bcrypt
 python-jose
+# Security
+slowapi

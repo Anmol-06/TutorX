@@ -26,7 +26,6 @@ async def get_current_user(
     Does NOT raise — routes that need a guaranteed user use get_required_user.
     """
     if not session_token:
-        print("[AUTH_DEBUG] Request rejected: no session cookie present in request")
         return None
 
     user_id = decode_access_token(session_token)

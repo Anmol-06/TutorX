@@ -79,10 +79,8 @@ def decode_access_token(token: str) -> str | None:
         user_id: str | None = payload.get("sub")
         return user_id
     except jwt.ExpiredSignatureError:
-        print(f"[AUTH_DEBUG] JWT rejected: Token has expired")
         return None
-    except JWTError as e:
-        print(f"[AUTH_DEBUG] JWT rejected: {type(e).__name__} - {str(e)}")
+    except JWTError:
         return None
 
 def create_verification_token(email: str, hashed_password: str, name: str | None) -> str:
@@ -105,6 +103,5 @@ def decode_verification_token(token: str) -> dict | None:
         if payload.get("type") != "verify":
             return None
         return payload
-    except Exception as e:
-        print(f"[AUTH_DEBUG] Verification JWT rejected: {type(e).__name__} - {str(e)}")
+    except Exception:
         return None

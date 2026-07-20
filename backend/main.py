@@ -3,7 +3,7 @@ import json
 import re
 import asyncio
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -12,6 +12,10 @@ from dotenv import load_dotenv
 import httpx
 from google import genai
 from google.genai import types
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
+from starlette.middleware.base import BaseHTTPMiddleware
 
 load_dotenv()
 
@@ -19,22 +23,52 @@ load_dotenv()
 from auth.database import create_all_tables
 from auth.routes import router as auth_router
 
+_ENVIRONMENT = os.getenv("ENVIRONMENT", "development")
+
+# ---------------------------------------------------------------------------
+# Rate Limiter (slowapi)
+# ---------------------------------------------------------------------------
+limiter = Limiter(key_func=get_remote_address)
+
+# ---------------------------------------------------------------------------
+# Security Headers Middleware
+# ---------------------------------------------------------------------------
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    """Inject best-practice security headers on every response."""
+    async def dispatch(self, request: Request, call_next):
+        response: Response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        response.headers["X-XSS-Protection"] = "1; mode=block"
+        if _ENVIRONMENT == "production":
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        return response
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Create DB tables on startup; nothing special needed on shutdown."""
     await create_all_tables()
     yield
 
+# Disable interactive docs in production to reduce attack surface
+_docs_url = "/docs" if _ENVIRONMENT != "production" else None
+_redoc_url = "/redoc" if _ENVIRONMENT != "production" else None
+
 app = FastAPI(
     title="TutorX API",
     description="Adaptive educational concept sandbox",
     lifespan=lifespan,
+    docs_url=_docs_url,
+    redoc_url=_redoc_url,
 )
 
 # NOTE: allow_origins=["*"] with allow_credentials=True is invalid per the
 # Fetch spec — browsers silently drop credentials on wildcard origins.
 # We specify the Vite dev server explicitly so cookies are actually sent.
 _FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
+app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[_FRONTEND_URL],
@@ -42,6 +76,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Rate limiter error handler
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # Mount auth routes under /api/auth/*
 app.include_router(auth_router)
