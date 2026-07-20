@@ -4,8 +4,7 @@ import SyllabusInput from './components/SyllabusInput';
 import SyllabusTree from './components/SyllabusTree';
 import StudyDashboard from './components/StudyDashboard';
 import StyleGuide from './components/StyleGuide';
-import { getStoredProfile } from './utils/studentProfile';
-import { getSyllabusTree, saveSyllabusTree } from './utils/syllabusStore';
+import { getStoredProfile, saveProfile } from './utils/studentProfile';
 import Header from './components/Header';
 import AuthModal from './components/AuthModal';
 import LandingPage from './components/LandingPage';
@@ -34,6 +33,9 @@ function App() {
   useEffect(() => {
     if (authLoading) return;
 
+    // Always get stored profile first so it's in scope for all branches below
+    const stored = getStoredProfile();
+
     if (!user) {
       // Force scrub localStorage if they are not logged in (guest)
       localStorage.removeItem('tutorx_student_profile');
@@ -46,7 +48,6 @@ function App() {
       }
       keysToRemove.forEach(k => localStorage.removeItem(k));
     } else {
-      const stored = getStoredProfile();
       if (stored && stored.gradeLevel && stored.subject) {
         setProfile(stored);
       }
@@ -61,6 +62,9 @@ function App() {
           setAppPhase('landing');
         }
       } else if (user && stored && stored.gradeLevel && stored.subject) {
+        setAppPhase('dashboard');
+      } else if (user) {
+        // User is logged in but has no profile yet — go to dashboard anyway
         setAppPhase('dashboard');
       }
     }
