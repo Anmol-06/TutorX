@@ -34,3 +34,4 @@ tutorx-deploy.zip
 # Planning files
 plan.md
 .venv
+.agents/

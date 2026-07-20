@@ -2,10 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { Loader2, CheckCircle, XCircle } from 'lucide-react';
 import GlassCard from './ui/GlassCard';
 import Button from './ui/Button';
+import { useAuth } from '../contexts/AuthContext';
 
-export default function VerifyEmail({ onVerificationComplete, onNavigate }) {
+export default function VerifyEmail({ onNavigate }) {
   const [status, setStatus] = useState('verifying'); // 'verifying' | 'success' | 'error'
   const [errorMsg, setErrorMsg] = useState('');
+
+  const { loginWithUser } = useAuth();
 
   useEffect(() => {
     const searchParams = new URLSearchParams(window.location.search);
@@ -26,11 +29,16 @@ export default function VerifyEmail({ onVerificationComplete, onNavigate }) {
         });
 
         if (response.ok) {
+          const userData = await response.json();
           setStatus('success');
-          // Wait 2 seconds then navigate to dashboard
+          // Log the user in immediately in React state
+          await loginWithUser(userData);
+          // Update browser URL so the back button goes to / not /verify-email
+          window.history.replaceState({}, '', '/');
+          // Short delay so user sees the success message, then navigate
           setTimeout(() => {
-            onVerificationComplete();
-          }, 2000);
+            onNavigate('dashboard');
+          }, 1500);
         } else {
           const err = await response.json();
           setStatus('error');
@@ -43,7 +51,7 @@ export default function VerifyEmail({ onVerificationComplete, onNavigate }) {
     };
 
     verifyToken();
-  }, [onVerificationComplete]);
+  }, []);
 
   return (
     <div className="min-h-screen bg-darkbg text-slate-200 p-4 font-sans flex items-center justify-center relative z-50">

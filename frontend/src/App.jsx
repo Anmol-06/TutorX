@@ -9,6 +9,7 @@ import Header from './components/Header';
 import AuthModal from './components/AuthModal';
 import LandingPage from './components/LandingPage';
 import VerifyEmail from './components/VerifyEmail';
+import ResetPassword from './components/ResetPassword';
 import { useAuth } from './contexts/AuthContext';
 import Dashboard from './components/Dashboard';
 
@@ -22,6 +23,11 @@ import Dashboard from './components/Dashboard';
  *  5. "dashboard"   → Profile/Syllabus selector
  */
 function App() {
+  // Capture the pathname once on mount — never re-read window.location during renders
+  // so that when VerifyEmail/ResetPassword call onNavigate(), the URL-based
+  // early-return doesn't fire again and trap the user on that page.
+  const [initialPathname] = useState(() => window.location.pathname);
+
   const [profile, setProfile] = useState(null);
   const [appPhase, setAppPhase] = useState('landing'); // 'landing' | 'onboarding' | 'syllabus' | 'study' | 'dashboard'
   const [syllabusTree, setSyllabusTree] = useState(null);     // raw tree from API
@@ -168,17 +174,16 @@ function App() {
     );
   }
 
-  if (window.location.pathname === '/style-guide') {
+  if (initialPathname === '/style-guide') {
     return <StyleGuide />;
   }
 
-  if (window.location.pathname === '/verify-email') {
-    return <VerifyEmail 
-      onNavigate={setAppPhase} 
-      onVerificationComplete={() => {
-        window.location.href = '/dashboard';
-      }} 
-    />;
+  if (initialPathname === '/verify-email') {
+    return <VerifyEmail onNavigate={setAppPhase} />;
+  }
+
+  if (initialPathname === '/reset-password') {
+    return <ResetPassword onNavigate={setAppPhase} />;
   }
 
   return (

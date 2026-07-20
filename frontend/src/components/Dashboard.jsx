@@ -3,18 +3,25 @@ import { useAuth } from '../contexts/AuthContext';
 import { getAllSyllabusTrees, saveSyllabusTree } from '../utils/syllabusStore';
 import Button from './ui/Button';
 import GlassCard from './ui/GlassCard';
-import { BookOpen, Plus, LogOut, Settings, User, ArrowRight, BookMarked, X, Loader2 } from 'lucide-react';
+import { BookOpen, Plus, LogOut, Settings, User, ArrowRight, BookMarked, X, Loader2, Eye, EyeOff, Edit2, Check } from 'lucide-react';
 
 const Dashboard = ({ onNavigate, onContinueSyllabus }) => {
-  const { user, logout } = useAuth();
+  const { user, logout, loginWithUser } = useAuth();
   const [syllabi, setSyllabi] = useState([]);
   const [isFetching, setIsFetching] = useState(true);
   const [fetchError, setFetchError] = useState(null);
   
+  // Name change state
+  const [isEditingName, setIsEditingName] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [nameLoading, setNameLoading] = useState(false);
+
   // Password change state
   const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [showOldPassword, setShowOldPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
   const [pwdLoading, setPwdLoading] = useState(false);
   const [pwdError, setPwdError] = useState(null);
   const [pwdSuccess, setPwdSuccess] = useState(null);
@@ -69,6 +76,29 @@ const Dashboard = ({ onNavigate, onContinueSyllabus }) => {
   const countTopics = (tree) => {
     if (!tree || !tree.units) return 0;
     return tree.units.reduce((acc, unit) => acc + (unit.topics ? unit.topics.length : 0), 0);
+  };
+
+  const handleNameSubmit = async () => {
+    if (!newName.trim() || newName.trim() === user?.name) {
+      setIsEditingName(false);
+      return;
+    }
+    setNameLoading(true);
+    try {
+      const response = await fetch('/api/auth/me/name', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: newName }),
+      });
+      if (response.ok) {
+        const updatedUser = await response.json();
+        await loginWithUser(updatedUser);
+        setIsEditingName(false);
+      }
+    } catch (err) {
+      console.error(err);
+    }
+    setNameLoading(false);
   };
 
   const handleChangePassword = async (e) => {
@@ -209,8 +239,41 @@ const Dashboard = ({ onNavigate, onContinueSyllabus }) => {
                 <div className="w-12 h-12 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-slate-300">
                   <User className="w-6 h-6" />
                 </div>
-                <div>
-                  <div className="font-medium text-white">{user?.name || 'Student'}</div>
+                <div className="flex-1">
+                  {isEditingName ? (
+                    <div className="flex items-center gap-2">
+                      <input 
+                        type="text" 
+                        value={newName}
+                        onChange={(e) => setNewName(e.target.value)}
+                        className="flex-1 h-8 bg-white/5 border border-glass-border rounded px-2 text-white text-sm focus:outline-none focus:border-brand-500"
+                        autoFocus
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleNameSubmit();
+                          if (e.key === 'Escape') setIsEditingName(false);
+                        }}
+                      />
+                      <button onClick={handleNameSubmit} disabled={nameLoading} className="text-success hover:text-success/80">
+                        {nameLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                      </button>
+                      <button onClick={() => setIsEditingName(false)} className="text-slate-400 hover:text-white">
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <div className="font-medium text-white">{user?.name || 'Student'}</div>
+                      <button 
+                        onClick={() => {
+                          setNewName(user?.name || '');
+                          setIsEditingName(true);
+                        }}
+                        className="text-slate-400 hover:text-brand-400 transition-colors"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
                   <div className="text-sm text-slate-400 truncate max-w-[180px]">{user?.email}</div>
                 </div>
               </div>
@@ -267,23 +330,41 @@ const Dashboard = ({ onNavigate, onContinueSyllabus }) => {
             <form onSubmit={handleChangePassword} className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-slate-300 mb-1">Current Password</label>
-                <input 
-                  type="password" 
-                  value={oldPassword}
-                  onChange={e => setOldPassword(e.target.value)}
-                  className="w-full h-10 bg-white/5 border border-glass-border rounded-md px-3 text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
-                  required
-                />
+                <div className="relative">
+                  <input 
+                    type={showOldPassword ? "text" : "password"} 
+                    value={oldPassword}
+                    onChange={e => setOldPassword(e.target.value)}
+                    className="w-full h-10 bg-white/5 border border-glass-border rounded-md pl-3 pr-10 text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowOldPassword(!showOldPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                  >
+                    {showOldPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-300 mb-1">New Password</label>
-                <input 
-                  type="password" 
-                  value={newPassword}
-                  onChange={e => setNewPassword(e.target.value)}
-                  className="w-full h-10 bg-white/5 border border-glass-border rounded-md px-3 text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
-                  required
-                />
+                <div className="relative">
+                  <input 
+                    type={showNewPassword ? "text" : "password"} 
+                    value={newPassword}
+                    onChange={e => setNewPassword(e.target.value)}
+                    className="w-full h-10 bg-white/5 border border-glass-border rounded-md pl-3 pr-10 text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPassword(!showNewPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                  >
+                    {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
               <Button type="submit" variant="primary" fullWidth disabled={pwdLoading} className="mt-2">
                 {pwdLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : "Update Password"}

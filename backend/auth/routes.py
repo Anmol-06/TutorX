@@ -37,6 +37,9 @@ from auth.schemas import (
     SyllabusTreeCreateRequest,
     ChangePasswordRequest,
     VerifyEmailRequest,
+    ForgotPasswordRequest,
+    ResetPasswordRequest,
+    UpdateNameRequest,
 )
 from auth.security import (
     COOKIE_NAME,
@@ -46,8 +49,10 @@ from auth.security import (
     verify_password,
     create_verification_token,
     decode_verification_token,
+    create_password_reset_token,
+    decode_password_reset_token,
 )
-from auth.email import send_verification_email
+from auth.email import send_verification_email, send_password_reset_email
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -361,6 +366,76 @@ async def create_my_syllabus(
     await db.refresh(existing_tree)
 
     return SyllabusTreeOut.model_validate(existing_tree)
+
+
+# ---------------------------------------------------------------------------
+# POST /api/auth/forgot-password
+# ---------------------------------------------------------------------------
+
+@router.post("/forgot-password", response_model=MessageResponse)
+async def forgot_password(
+    body: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    """Always return success to avoid email enumeration attacks."""
+    result = await db.execute(select(User).where(User.email == body.email))
+    user = result.scalar_one_or_none()
+
+    if user and user.is_active:
+        token = create_password_reset_token(user.id)
+        await send_password_reset_email(body.email, token, background_tasks)
+
+    return MessageResponse(message="If an account with that email exists, a password reset link has been sent.")
+
+
+# ---------------------------------------------------------------------------
+# POST /api/auth/reset-password
+# ---------------------------------------------------------------------------
+
+@router.post("/reset-password", response_model=UserOut)
+async def reset_password(
+    body: ResetPasswordRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> UserOut:
+    user_id = decode_password_reset_token(body.token)
+    if not user_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset link. Please request a new one.",
+        )
+
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="User not found.",
+        )
+
+    user.hashed_password = hash_password(body.new_password)
+    await db.commit()
+    await db.refresh(user)
+
+    _set_session_cookie(response, user.id)
+    return UserOut.model_validate(user)
+
+
+# ---------------------------------------------------------------------------
+# PUT /api/auth/me/name
+# ---------------------------------------------------------------------------
+
+@router.put("/me/name", response_model=UserOut)
+async def update_my_name(
+    body: UpdateNameRequest,
+    user: User = Depends(get_required_user),
+    db: AsyncSession = Depends(get_db),
+) -> UserOut:
+    user.name = body.name.strip()
+    await db.commit()
+    await db.refresh(user)
+    return UserOut.model_validate(user)
 
 
 # ---------------------------------------------------------------------------

@@ -95,6 +95,13 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  // Called after email verification so the user is immediately logged in
+  // in React state without needing a page reload or a second login.
+  const loginWithUser = async (userData) => {
+    setUser(userData);
+    await syncDbToLocal(userData, null);
+  };
+
   const register = async (name, email, password) => {
     const response = await fetch('/api/auth/register', {
       method: 'POST',
@@ -137,6 +144,7 @@ export const AuthProvider = ({ children }) => {
       isAuthModalOpen,
       toastMessage,
       login,
+      loginWithUser,
       register,
       logout,
       openAuthModal,

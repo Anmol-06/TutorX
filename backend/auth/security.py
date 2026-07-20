@@ -105,3 +105,26 @@ def decode_verification_token(token: str) -> dict | None:
         return payload
     except Exception:
         return None
+
+
+def create_password_reset_token(user_id: str) -> str:
+    """Create a short-lived JWT for password reset (1 hour)."""
+    expire = datetime.now(timezone.utc) + timedelta(hours=1)
+    payload = {
+        "sub": user_id,
+        "exp": expire,
+        "iat": datetime.now(timezone.utc),
+        "type": "reset",
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=ALGORITHM)
+
+
+def decode_password_reset_token(token: str) -> str | None:
+    """Decode a password reset JWT. Returns user_id or None."""
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[ALGORITHM])
+        if payload.get("type") != "reset":
+            return None
+        return payload.get("sub")
+    except Exception:
+        return None

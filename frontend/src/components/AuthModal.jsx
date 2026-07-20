@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import GlassCard from './ui/GlassCard';
 import Button from './ui/Button';
-import { X, Loader2 } from 'lucide-react';
+import { X, Loader2, Eye, EyeOff } from 'lucide-react';
 
 const GoogleIcon = () => (
   <svg width="18" height="18" viewBox="0 0 48 48" className="mr-2">
@@ -16,7 +16,8 @@ const GoogleIcon = () => (
 
 const AuthModal = () => {
   const { isAuthModalOpen, closeAuthModal, login, register } = useAuth();
-  const [mode, setMode] = useState('login'); // 'login' | 'register'
+  const [mode, setMode] = useState('login'); // 'login' | 'register' | 'forgot'
+  const [showPassword, setShowPassword] = useState(false);
   
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -39,6 +40,27 @@ const AuthModal = () => {
     e.preventDefault();
     setError(null);
     setSuccessMsg(null);
+
+    if (mode === 'forgot') {
+      if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        setError("Please enter a valid email address.");
+        return;
+      }
+      setLoading(true);
+      try {
+        const response = await fetch('/api/auth/forgot-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email }),
+        });
+        const data = await response.json();
+        setSuccessMsg(data.message || "Password reset link sent to your email.");
+      } catch (err) {
+        setError("Failed to send reset link. Please try again.");
+      }
+      setLoading(false);
+      return;
+    }
     
     const validationError = validate();
     if (validationError) {
@@ -89,29 +111,33 @@ const AuthModal = () => {
 
         <div className="text-center mb-8">
           <h2 className="font-display font-bold text-2xl text-white mb-2">
-            {mode === 'login' ? 'Welcome back' : 'Create your account'}
+            {mode === 'login' ? 'Welcome back' : mode === 'register' ? 'Create your account' : 'Reset password'}
           </h2>
           <p className="text-slate-400 text-sm">
-            Save your progress and access TutorX anywhere.
+            {mode === 'forgot' ? 'Enter your email to receive a password reset link.' : 'Save your progress and access TutorX anywhere.'}
           </p>
         </div>
 
-        <Button 
-          variant="outline" 
-          fullWidth 
-          className="mb-6 h-12 relative flex items-center justify-center bg-white/5 border-glass-border hover:bg-white/10 text-white"
-          onClick={handleGoogleAuth}
-          type="button"
-        >
-          <GoogleIcon />
-          Continue with Google
-        </Button>
+        {mode !== 'forgot' && (
+          <>
+            <Button 
+              variant="outline" 
+              fullWidth 
+              className="mb-6 h-12 relative flex items-center justify-center bg-white/5 border-glass-border hover:bg-white/10 text-white"
+              onClick={handleGoogleAuth}
+              type="button"
+            >
+              <GoogleIcon />
+              Continue with Google
+            </Button>
 
-        <div className="relative flex items-center mb-6">
-          <div className="flex-grow border-t border-glass-border"></div>
-          <span className="flex-shrink-0 mx-4 text-slate-500 text-sm">or</span>
-          <div className="flex-grow border-t border-glass-border"></div>
-        </div>
+            <div className="relative flex items-center mb-6">
+              <div className="flex-grow border-t border-glass-border"></div>
+              <span className="flex-shrink-0 mx-4 text-slate-500 text-sm">or</span>
+              <div className="flex-grow border-t border-glass-border"></div>
+            </div>
+          </>
+        )}
 
         {error && (
           <div className="mb-6 p-3 rounded-md bg-danger/10 border border-danger/20 text-danger text-sm flex items-center">
@@ -152,19 +178,45 @@ const AuthModal = () => {
             />
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-slate-300 mb-1">Password</label>
-            <input 
-              type="password" 
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full h-11 bg-white/5 border border-glass-border rounded-md px-4 text-white placeholder-slate-500 focus:outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-all"
-            />
-            {mode === 'register' && (
-              <p className="mt-1 text-xs text-slate-500">Minimum 8 characters</p>
-            )}
-          </div>
+          {mode !== 'forgot' && (
+            <div>
+              <div className="flex justify-between items-center mb-1">
+                <label className="block text-sm font-medium text-slate-300">Password</label>
+                {mode === 'login' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('forgot');
+                      setError(null);
+                      setSuccessMsg(null);
+                    }}
+                    className="text-xs text-brand-400 hover:text-brand-300"
+                  >
+                    Forgot password?
+                  </button>
+                )}
+              </div>
+              <div className="relative">
+                <input 
+                  type={showPassword ? "text" : "password"} 
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full h-11 bg-white/5 border border-glass-border rounded-md pl-4 pr-10 text-white placeholder-slate-500 focus:outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-all"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              {mode === 'register' && (
+                <p className="mt-1 text-xs text-slate-500">Minimum 8 characters</p>
+              )}
+            </div>
+          )}
 
           <Button 
             type="submit" 
@@ -176,7 +228,7 @@ const AuthModal = () => {
             {loading ? (
               <Loader2 className="w-5 h-5 animate-spin mx-auto" />
             ) : (
-              mode === 'login' ? 'Log In' : 'Create Account'
+              mode === 'login' ? 'Log In' : mode === 'register' ? 'Create Account' : 'Send Reset Link'
             )}
           </Button>
         </form>
@@ -191,11 +243,13 @@ const AuthModal = () => {
               setError(null);
               setSuccessMsg(null);
             }}
-            className="text-sm text-slate-400 hover:text-primary-400 transition-colors"
+            className="text-sm text-slate-400 hover:text-brand-400 transition-colors"
           >
             {mode === 'login' 
               ? "New here? Sign up" 
-              : "Already have an account? Log in"}
+              : mode === 'register' 
+                ? "Already have an account? Log in"
+                : "Back to login"}
           </button>
         </div>
       </GlassCard>

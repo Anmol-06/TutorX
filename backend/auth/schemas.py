@@ -125,3 +125,21 @@ class SyllabusTreeOut(BaseModel):
     saved_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(..., max_length=2048)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def new_password_strength(cls, v: str) -> str:
+        return _validate_password_strength(v)
+
+
+class UpdateNameRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)

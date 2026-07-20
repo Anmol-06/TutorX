@@ -632,7 +632,8 @@ async def _find_reference_image(subtopic_title: str, subject: str = "general") -
 
                 content_type = img_resp.headers.get("content-type", "image/jpeg").split(";")[0].strip()
                 if content_type not in ("image/jpeg", "image/png", "image/gif", "image/webp"):
-                    content_type = "image/jpeg"
+                    print(f"  [SKIP] '{candidate['title']}' — unsupported content type: {content_type}")
+                    continue
 
                 # FIX 2: Inject subject domain into the scoring prompt so the
                 # vision model judges topical relevance, not just visual similarity.
