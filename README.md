@@ -7,9 +7,7 @@
   </p>
 
   <p>
-    <a href="http://tutorx-env.eba-ckfskryp.ap-south-1.elasticbeanstalk.com/" target="_blank">
-      <img src="https://img.shields.io/badge/Live_Demo-TutorX-0078D4?style=for-the-badge&logo=amazon-aws" alt="Live Demo" />
-    </a>
+    <img src="https://img.shields.io/badge/Live_demo-offline_%28AWS_EB_stopped%29-6b7280?style=for-the-badge&logo=amazon-aws" alt="Live demo offline" />
   </p>
   
   <div>
